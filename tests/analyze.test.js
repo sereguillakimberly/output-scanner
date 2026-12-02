@@ -50,11 +50,11 @@ test("rejects requests from origins that are not configured", async t => {
 });
 
 test("rejects duplicate rubric labels", async t => {
-  const previousKey = process.env.OPENAI_API_KEY;
-  delete process.env.OPENAI_API_KEY;
+  const previousKey = process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_API_KEY;
   t.after(() => {
-    if (previousKey === undefined) delete process.env.OPENAI_API_KEY;
-    else process.env.OPENAI_API_KEY = previousKey;
+    if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previousKey;
   });
 
   const body = validBody();
@@ -64,25 +64,29 @@ test("rejects duplicate rubric labels", async t => {
 });
 
 test("reports missing provider configuration instead of returning a fake score", async t => {
-  const previousKey = process.env.OPENAI_API_KEY;
-  delete process.env.OPENAI_API_KEY;
+  const previousKey = process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_API_KEY;
   t.after(() => {
-    if (previousKey === undefined) delete process.env.OPENAI_API_KEY;
-    else process.env.OPENAI_API_KEY = previousKey;
+    if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previousKey;
   });
 
   const response = await request({ body: validBody() });
   assert.equal(response.statusCode, 503);
-  assert.match(response.body.error, /OPENAI_API_KEY/);
+  assert.match(response.body.error, /GEMINI_API_KEY/);
 });
 
-test("sends a non-stored request and returns validated model scores", async t => {
-  const previousKey = process.env.OPENAI_API_KEY;
+test("sends image-aware Gemini requests and returns validated model scores", async t => {
+  const previousKey = process.env.GEMINI_API_KEY;
+  const previousModel = process.env.GEMINI_MODEL;
   const previousFetch = global.fetch;
-  process.env.OPENAI_API_KEY = "test-only";
+  process.env.GEMINI_API_KEY = "test-only";
+  delete process.env.GEMINI_MODEL;
   t.after(() => {
-    if (previousKey === undefined) delete process.env.OPENAI_API_KEY;
-    else process.env.OPENAI_API_KEY = previousKey;
+    if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previousKey;
+    if (previousModel === undefined) delete process.env.GEMINI_MODEL;
+    else process.env.GEMINI_MODEL = previousModel;
     global.fetch = previousFetch;
   });
 
@@ -94,19 +98,51 @@ test("sends a non-stored request and returns validated model scores", async t =>
       feedback: "The bold focal graphic is easy to notice."
     }],
     colorAssessment: "The colors have good contrast.",
-    palette: [],
+    palette: [
+      { hex: "#112233", name: "Deep blue" },
+      { hex: "#445566", name: "Slate" },
+      { hex: "#778899", name: "Gray blue" }
+    ],
     improvements: ["Increase space around the headline."]
   };
   let upstreamBody;
   global.fetch = async (url, options) => {
-    assert.equal(url, "https://api.openai.com/v1/responses");
+    assert.equal(
+      url,
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
+    );
+    assert.equal(options.headers["x-goog-api-key"], "test-only");
     upstreamBody = JSON.parse(options.body);
-    return { ok: true, json: async () => ({ output_text: JSON.stringify(review) }) };
+    return {
+      ok: true,
+      json: async () => ({
+        candidates: [{ content: { parts: [{ text: JSON.stringify(review) }] } }]
+      })
+    };
   };
 
-  const response = await request({ body: validBody() });
+  const body = validBody();
+  body.image = "data:image/jpeg;base64,ZmFrZQ==";
+  const response = await request({ body });
   assert.equal(response.statusCode, 200);
   assert.equal(response.body.scores[0].score, 82);
-  assert.equal(upstreamBody.store, false);
-  assert.equal(upstreamBody.model, "gpt-4.1");
+  assert.equal(upstreamBody.generationConfig.responseMimeType, "application/json");
+  assert.equal(upstreamBody.contents[0].parts[0].inlineData.mimeType, "image/jpeg");
+  assert.equal(upstreamBody.contents[0].parts[0].inlineData.data, "ZmFrZQ==");
+});
+
+test("reports provider quota errors as actionable rate limits", async t => {
+  const previousKey = process.env.GEMINI_API_KEY;
+  const previousFetch = global.fetch;
+  process.env.GEMINI_API_KEY = "test-only";
+  t.after(() => {
+    if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previousKey;
+    global.fetch = previousFetch;
+  });
+
+  global.fetch = async () => ({ ok: false, status: 429 });
+  const response = await request({ body: validBody() });
+  assert.equal(response.statusCode, 429);
+  assert.match(response.body.error, /quota or rate limit/i);
 });

@@ -1,21 +1,20 @@
 const MAX_REQUEST_BYTES = 3800000;
 const MAX_IMAGE_DATA_URL_LENGTH = 3400000;
 const REQUESTS_PER_MINUTE = 5;
+const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 const rateLimit = new Map();
 
 const reviewSchema = {
   type: "object",
-  additionalProperties: false,
   properties: {
     overallFeedback: { type: "string" },
     scores: {
       type: "array",
       items: {
         type: "object",
-        additionalProperties: false,
         properties: {
           criterion: { type: "string" },
-          score: { type: "integer", minimum: 0, maximum: 100 },
+          score: { type: "integer" },
           feedback: { type: "string" }
         },
         required: ["criterion", "score", "feedback"]
@@ -24,10 +23,8 @@ const reviewSchema = {
     colorAssessment: { type: "string" },
     palette: {
       type: "array",
-      maxItems: 5,
       items: {
         type: "object",
-        additionalProperties: false,
         properties: {
           hex: { type: "string" },
           name: { type: "string" }
@@ -164,15 +161,11 @@ function buildPrompt(body) {
   ].join("\n");
 }
 
-function extractOutputText(response) {
-  if (typeof response.output_text === "string") return response.output_text;
-  for (const item of response.output || []) {
-    for (const content of item.content || []) {
-      if (content.type === "output_text" && typeof content.text === "string") return content.text;
-      if (content.type === "refusal") throw new Error("The AI could not review this submission.");
-    }
-  }
-  throw new Error("The AI returned no review. Please try again.");
+function extractGeminiText(response) {
+  const parts = response.candidates && response.candidates[0] &&
+    response.candidates[0].content && response.candidates[0].content.parts;
+  if (!Array.isArray(parts)) return "";
+  return parts.map(part => typeof part.text === "string" ? part.text : "").join("").trim();
 }
 
 module.exports = async function handler(req, res) {
@@ -206,64 +199,71 @@ module.exports = async function handler(req, res) {
   if (!validRequest(body) || Buffer.byteLength(JSON.stringify(body), "utf8") > MAX_REQUEST_BYTES) {
     return sendJson(res, 400, { error: "The review input is invalid or too large. Try a smaller image." });
   }
-  if (!process.env.OPENAI_API_KEY) {
-    return sendJson(res, 503, { error: "The AI service is not configured. Add OPENAI_API_KEY in Vercel project settings." });
+  if (!process.env.GEMINI_API_KEY) {
+    return sendJson(res, 503, { error: "The AI service is not configured. Add GEMINI_API_KEY in Vercel project settings." });
   }
 
-  const inputContent = [];
+  const inputParts = [];
   if (body.image) {
-    inputContent.push({ type: "input_image", image_url: body.image, detail: "high" });
+    const [, mimeType, data] = body.image.match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/);
+    inputParts.push({ inlineData: { mimeType, data } });
   }
-  inputContent.push({ type: "input_text", text: buildPrompt(body) });
+  inputParts.push({ text: buildPrompt(body) });
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 50000);
   try {
-    const upstream = await fetch("https://api.openai.com/v1/responses", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
-        "Content-Type": "application/json"
-      },
-      signal: controller.signal,
-      body: JSON.stringify({
-        model: process.env.OPENAI_MODEL || "gpt-4.1",
-        store: false,
-        max_output_tokens: 1800,
-        input: [
-          {
-            role: "system",
-            content: [{
-              type: "input_text",
+    const model = process.env.GEMINI_MODEL || DEFAULT_MODEL;
+    const upstream = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+      {
+        method: "POST",
+        headers: {
+          "x-goog-api-key": process.env.GEMINI_API_KEY,
+          "Content-Type": "application/json"
+        },
+        signal: controller.signal,
+        body: JSON.stringify({
+          systemInstruction: {
+            parts: [{
               text: "You are a careful visual-design reviewer for student creative work. Follow the supplied rubric and return only the required structured review."
             }]
           },
-          { role: "user", content: inputContent }
-        ],
-        text: {
-          format: {
-            type: "json_schema",
-            name: "visual_design_review",
-            strict: true,
-            schema: reviewSchema
+          contents: [{ role: "user", parts: inputParts }],
+          generationConfig: {
+            maxOutputTokens: 1800,
+            responseMimeType: "application/json",
+            responseJsonSchema: reviewSchema
           }
-        }
-      })
-    });
+        })
+      }
+    );
 
     if (!upstream.ok) {
-      console.error("OpenAI review request failed with status", upstream.status);
+      console.error("Gemini review request failed with status", upstream.status);
+      if (upstream.status === 401 || upstream.status === 403) {
+        return sendJson(res, 502, {
+          error: "The Gemini API key was rejected. Check GEMINI_API_KEY and confirm Gemini API access is enabled."
+        });
+      }
+      if (upstream.status === 429) {
+        return sendJson(res, 429, {
+          error: "Gemini's free-tier quota or rate limit was reached. Check your Google AI Studio limits or try again later."
+        });
+      }
       return sendJson(res, 502, {
-        error: upstream.status === 401
-          ? "The AI service key is invalid. Check OPENAI_API_KEY in Vercel settings."
-          : "The AI provider could not complete the review. Please try again later."
+        error: "The Gemini provider could not complete the review. Please try again later."
       });
     }
 
     const completion = await upstream.json();
-    const review = JSON.parse(extractOutputText(completion));
+    const outputText = extractGeminiText(completion);
+    if (!outputText) {
+      return sendJson(res, 502, { error: "The AI returned no review. Please try again." });
+    }
+    const review = JSON.parse(outputText);
     if (!validateReview(review, body.rubric, Boolean(body.image))) {
-      console.error("OpenAI returned a review that did not match the requested rubric.");
+      console.error("Gemini returned a review that did not match the requested rubric.");
       return sendJson(res, 502, { error: "The AI returned an incomplete review. Please try again." });
     }
 
@@ -273,11 +273,11 @@ module.exports = async function handler(req, res) {
       return sendJson(res, 504, { error: "The AI review took too long. Please try again." });
     }
     if (error instanceof SyntaxError) {
-      console.error("OpenAI returned invalid structured review data.");
+      console.error("Gemini returned invalid structured review data.");
       return sendJson(res, 502, { error: "The AI returned an unreadable review. Please try again." });
     }
-    console.error("AI review request failed:", error.message);
-    return sendJson(res, 502, { error: "The AI review service could not be reached. Please try again." });
+    console.error("Gemini review request failed:", error.message);
+    return sendJson(res, 502, { error: "The Gemini review service could not be reached. Please try again." });
   } finally {
     clearTimeout(timeout);
   }
