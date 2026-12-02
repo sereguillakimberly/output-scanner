@@ -407,6 +407,24 @@ textarea:focus { border-color: var(--teal); box-shadow: 0 0 0 3px var(--teal-pal
 .upload-card.essay-mode .drop-zone,
 .upload-card.essay-mode .divider { display: none; }
 .upload-card.essay-mode textarea { height: 240px; resize: vertical; }
+.essay-tools { display: none; align-items: center; flex-wrap: wrap; gap: 7px; margin: 0 0 7px; }
+.upload-card.essay-mode .essay-tools { display: flex; }
+.essay-tool-button {
+  min-height: 34px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0 10px;
+  background: var(--paper);
+  color: var(--teal-dark);
+  font-size: 10px;
+  font-weight: 700;
+}
+.essay-tool-button[aria-pressed="true"] {
+  border-color: #c96060;
+  background: #fff0f0;
+  color: #a53838;
+}
+.essay-tool-status { margin: 0 0 7px; color: var(--muted); font-size: 9px; line-height: 1.4; }
 .character-count { text-align: right; color: #a1a7b0; font-size: 10px; margin-top: 5px; }
 .ai-disclosure { margin: 8px 0 0; color: var(--muted); font-size: 9px; line-height: 1.5; }
 
@@ -732,6 +750,7 @@ body.dark .rubric-button { background: #172f32; border-color: #315b59; }
 body.dark .theme-settings { background: #172235; }
 body.dark .theme-label { color: #edf3fa; }
 body.dark .theme-entry input { background: #172235; }
+body.dark .essay-tool-button { background: #172235; }
 body.dark .visual-review h3 { color: #edf3fa; }
 body.dark .writing-review h4, body.dark .writing-correction strong { color: #edf3fa; }
 body.dark .rubric-row input { background: #172235; }

@@ -55,6 +55,11 @@ const essayReviewSchema = {
   ...reviewSchema,
   required: [...reviewSchema.required, "writingFeedback", "writingCorrections"]
 };
+const transcriptionSchema = {
+  type: "object",
+  properties: { transcription: { type: "string" } },
+  required: ["transcription"]
+};
 
 function sendJson(res, status, value) {
   res.statusCode = status;
@@ -91,6 +96,16 @@ function isAllowedOrigin(req, res) {
   return allowed;
 }
 
+function validImageDataUrl(image) {
+  return typeof image === "string" && image.length <= MAX_IMAGE_DATA_URL_LENGTH &&
+    /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(image);
+}
+
+function validTranscriptionRequest(body) {
+  return Boolean(body && typeof body === "object" && !Array.isArray(body) &&
+    body.mode === "transcribe" && validImageDataUrl(body.image));
+}
+
 function validRequest(body) {
   if (!body || typeof body !== "object" || Array.isArray(body)) return false;
   if (typeof body.description !== "string") return false;
@@ -110,8 +125,7 @@ function validRequest(body) {
   )) return false;
 
   if (body.image !== null && body.image !== undefined) {
-    if (typeof body.image !== "string" || body.image.length > MAX_IMAGE_DATA_URL_LENGTH) return false;
-    if (!/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(body.image)) return false;
+    if (!validImageDataUrl(body.image)) return false;
   }
   return Boolean(body.image || body.description.trim());
 }
@@ -259,11 +273,20 @@ module.exports = async function handler(req, res) {
       return sendJson(res, 400, { error: "The review request is not valid JSON." });
     }
   }
-  if (!validRequest(body) || Buffer.byteLength(JSON.stringify(body), "utf8") > MAX_REQUEST_BYTES) {
-    if (body && typeof body === "object" && body.category === "Essay" &&
+  const isTranscription = Boolean(
+    body && typeof body === "object" && !Array.isArray(body) && body.mode === "transcribe"
+  );
+  const validInput = isTranscription
+    ? validTranscriptionRequest(body)
+    : validRequest(body);
+  if (!validInput || Buffer.byteLength(JSON.stringify(body), "utf8") > MAX_REQUEST_BYTES) {
+    if (!isTranscription && body && typeof body === "object" && body.category === "Essay" &&
         (typeof body.description !== "string" || !body.description.trim() ||
          typeof body.theme !== "string" || !body.theme.trim())) {
       return sendJson(res, 400, { error: "Essay reviews require the student's writing and a class theme." });
+    }
+    if (isTranscription) {
+      return sendJson(res, 400, { error: "Provide a valid page image to scan." });
     }
     return sendJson(res, 400, { error: "The review input is invalid or too large. Try a smaller image." });
   }
@@ -272,11 +295,15 @@ module.exports = async function handler(req, res) {
   }
 
   const inputParts = [];
-  if (body.image && body.category !== "Essay") {
+  if (body.image && (isTranscription || body.category !== "Essay")) {
     const [, mimeType, data] = body.image.match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/);
     inputParts.push({ inlineData: { mimeType, data } });
   }
-  inputParts.push({ text: buildPrompt(body) });
+  inputParts.push({
+    text: isTranscription
+      ? "Transcribe all legible text from this page image exactly as written. Preserve spelling, punctuation, paragraph breaks, and reading order. Do not correct, rewrite, or summarize the text. If a word cannot be read confidently, write [unclear] instead of guessing. Return the transcription in the required JSON field."
+      : buildPrompt(body)
+  });
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 50000);
@@ -294,15 +321,19 @@ module.exports = async function handler(req, res) {
         body: JSON.stringify({
           systemInstruction: {
             parts: [{
-              text: "You are a careful, supportive reviewer of student creative and essay work. Use only evidence in the submission; never guess unclear text or details. For essays, focus on grammar, sentence organization, and theme relevance. Follow the supplied rubric and evidence-based score bands, do not default to 50, and do not impose an artificial minimum score. Return only the required structured review."
+              text: isTranscription
+                ? "You are a faithful text transcriber. Copy only words visible in the supplied image. Do not edit or infer content."
+                : "You are a careful, supportive reviewer of student creative and essay work. Use only evidence in the submission; never guess unclear text or details. For essays, focus on grammar, sentence organization, and theme relevance. Follow the supplied rubric and evidence-based score bands, do not default to 50, and do not impose an artificial minimum score. Return only the required structured review."
             }]
           },
           contents: [{ role: "user", parts: inputParts }],
           generationConfig: {
-            maxOutputTokens: body.category === "Essay" ? 2400 : 1800,
-            temperature: 0.2,
+            maxOutputTokens: isTranscription ? 4096 : body.category === "Essay" ? 2400 : 1800,
+            temperature: isTranscription ? 0 : 0.2,
             responseMimeType: "application/json",
-            responseJsonSchema: body.category === "Essay" ? essayReviewSchema : reviewSchema
+            responseJsonSchema: isTranscription
+              ? transcriptionSchema
+              : body.category === "Essay" ? essayReviewSchema : reviewSchema
           }
         })
       }
@@ -328,9 +359,27 @@ module.exports = async function handler(req, res) {
     const completion = await upstream.json();
     const outputText = extractGeminiText(completion);
     if (!outputText) {
-      return sendJson(res, 502, { error: "The AI returned no review. Please try again." });
+      return sendJson(res, 502, {
+        error: isTranscription
+          ? "The text scanner returned no transcription. Please try again with a clearer image."
+          : "The AI returned no review. Please try again."
+      });
     }
     const review = JSON.parse(outputText);
+    if (isTranscription) {
+      if (!review || typeof review.transcription !== "string") {
+        console.error("Gemini returned an invalid text transcription.");
+        return sendJson(res, 502, { error: "The text scanner returned an invalid result. Please try again." });
+      }
+      const transcription = review.transcription.trim();
+      if (!transcription) {
+        return sendJson(res, 422, { error: "No readable text was found. Try a clearer, closer image." });
+      }
+      if (transcription.length > MAX_ESSAY_LENGTH) {
+        return sendJson(res, 413, { error: "The scanned text exceeds 10,000 characters. Scan a shorter section." });
+      }
+      return sendJson(res, 200, { transcription });
+    }
     if (!validateReview(review, body.rubric, Boolean(body.image && body.category !== "Essay"), body.category)) {
       console.error("Gemini returned a review that did not match the requested rubric.");
       return sendJson(res, 502, { error: "The AI returned an incomplete review. Please try again." });
@@ -339,11 +388,19 @@ module.exports = async function handler(req, res) {
     return sendJson(res, 200, review);
   } catch (error) {
     if (error.name === "AbortError") {
-      return sendJson(res, 504, { error: "The AI review took too long. Please try again." });
+      return sendJson(res, 504, {
+        error: isTranscription
+          ? "Text scanning took too long. Please try again."
+          : "The AI review took too long. Please try again."
+      });
     }
     if (error instanceof SyntaxError) {
       console.error("Gemini returned invalid structured review data.");
-      return sendJson(res, 502, { error: "The AI returned an unreadable review. Please try again." });
+      return sendJson(res, 502, {
+        error: isTranscription
+          ? "The text scanner returned an unreadable result. Please try again."
+          : "The AI returned an unreadable review. Please try again."
+      });
     }
     console.error("Gemini review request failed:", error.message);
     return sendJson(res, 502, { error: "The Gemini review service could not be reached. Please try again." });

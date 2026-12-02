@@ -269,6 +269,73 @@ test("requires essay text and a class theme for essay reviews", async () => {
   assert.equal(tooLong.statusCode, 400);
 });
 
+test("transcribes scanned page images without applying the essay review schema", async t => {
+  const previousKey = process.env.GEMINI_API_KEY;
+  const previousFetch = global.fetch;
+  process.env.GEMINI_API_KEY = "test-only";
+  t.after(() => {
+    if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previousKey;
+    global.fetch = previousFetch;
+  });
+
+  let upstreamBody;
+  global.fetch = async (url, options) => {
+    upstreamBody = JSON.parse(options.body);
+    return {
+      ok: true,
+      json: async () => ({
+        candidates: [{ content: { parts: [{ text: JSON.stringify({
+          transcription: "A student wrote this answer."
+        }) }] } }]
+      })
+    };
+  };
+
+  const response = await request({
+    body: { mode: "transcribe", image: "data:image/jpeg;base64,ZmFrZQ==" }
+  });
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.body.transcription, "A student wrote this answer.");
+  assert.equal(upstreamBody.contents[0].parts[0].inlineData.mimeType, "image/jpeg");
+  assert.match(upstreamBody.contents[0].parts[1].text, /preserve spelling, punctuation, paragraph breaks/i);
+  assert.equal(upstreamBody.generationConfig.temperature, 0);
+  assert.deepEqual(upstreamBody.generationConfig.responseJsonSchema.required, ["transcription"]);
+});
+
+test("rejects invalid scans and reports pages without readable text", async t => {
+  const previousKey = process.env.GEMINI_API_KEY;
+  const previousFetch = global.fetch;
+  process.env.GEMINI_API_KEY = "test-only";
+  t.after(() => {
+    if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previousKey;
+    global.fetch = previousFetch;
+  });
+
+  let fetchCalls = 0;
+  global.fetch = async () => {
+    fetchCalls += 1;
+    return {
+      ok: true,
+      json: async () => ({
+        candidates: [{ content: { parts: [{ text: JSON.stringify({ transcription: "  " }) }] } }]
+      })
+    };
+  };
+
+  const invalid = await request({ body: { mode: "transcribe", image: "not-an-image" } });
+  assert.equal(invalid.statusCode, 400);
+  assert.equal(fetchCalls, 0);
+
+  const unreadable = await request({
+    body: { mode: "transcribe", image: "data:image/jpeg;base64,ZmFrZQ==" }
+  });
+  assert.equal(unreadable.statusCode, 422);
+  assert.match(unreadable.body.error, /no readable text/i);
+  assert.equal(fetchCalls, 1);
+});
+
 test("reports provider quota errors as actionable rate limits", async t => {
   const previousKey = process.env.GEMINI_API_KEY;
   const previousFetch = global.fetch;

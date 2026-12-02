@@ -13,6 +13,11 @@ const defaultAiDisclosure = aiDisclosure.textContent;
 const themeInput = document.getElementById("themeInput");
 const themeHelp = document.getElementById("themeHelp");
 const uploadCard = document.querySelector(".upload-card");
+const essayScanInput = document.getElementById("essayScanInput");
+const essayCameraScanButton = document.getElementById("essayCameraScanButton");
+const essayPhotoScanButton = document.getElementById("essayPhotoScanButton");
+const essayVoiceInputButton = document.getElementById("essayVoiceInputButton");
+const essayToolStatus = document.getElementById("essayToolStatus");
 const saveThemeButton = document.getElementById("saveThemeButton");
 const charCount = document.getElementById("charCount");
 const clearButton = document.getElementById("clearButton");
@@ -34,6 +39,10 @@ const cameraButton = document.getElementById("cameraButton");
 const captureButton = document.getElementById("captureButton");
 
 let cameraStream = null;
+let cameraCaptureMode = "capture";
+let speechRecognition = null;
+let discardSpeechTranscript = false;
+let essayScanController = null;
 
 const defaultRubric = [
   { name: "Clarity", points: 25 },
@@ -86,7 +95,7 @@ function updateCategoryControls() {
     ? "A class theme is required to assess essay relevance."
     : "Saved in this browser and included in the AI review when set.";
   aiDisclosure.textContent = isEssay
-    ? "Your essay text, class theme, and rubric are sent to Google's Gemini API for analysis. On Google's free tier, submitted content may be used to improve Google's products. Avoid sensitive or confidential work."
+    ? "Essay text, class theme, and rubric are sent to Google's Gemini API for review. Scanned page images are sent for text extraction. Voice audio may be processed by your browser's speech service; only recognized text is sent to Gemini for review. On Google's free tier, submitted content may be used to improve Google's products. Avoid sensitive or confidential work."
     : defaultAiDisclosure;
   updateCheckState();
 }
@@ -228,6 +237,7 @@ function stopCamera() {
 
 async function openCamera() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    cameraCaptureMode = "capture";
     showToast("Camera access is not supported by this browser.");
     return;
   }
@@ -249,11 +259,14 @@ async function openCamera() {
     const resolution = settings.width && settings.height
       ? `Camera ready at ${settings.width} x ${settings.height}. `
       : "";
-    cameraStatus.textContent =
-      `${resolution}Keep the entire output in view, hold steady, and use good light.`;
+    const instructions = cameraCaptureMode === "scan-text"
+      ? "Frame the writing clearly, then capture to scan the text."
+      : "Keep the entire output in view, hold steady, and use good light.";
+    cameraStatus.textContent = `${resolution}${instructions}`;
     captureButton.disabled = false;
   } catch (error) {
     stopCamera();
+    cameraCaptureMode = "capture";
     const denied = error.name === "NotAllowedError" || error.name === "SecurityError";
     cameraStatus.textContent = denied
       ? "Camera permission was denied. Allow camera access in browser settings."
@@ -262,6 +275,7 @@ async function openCamera() {
 }
 
 function closeCamera() {
+  cameraCaptureMode = "capture";
   stopCamera();
   cameraDialog.close();
 }
@@ -286,8 +300,11 @@ captureButton.addEventListener("click", () => {
       showToast("Could not capture the image. Please try again.");
       return;
     }
-    handleFile(new File([blob], `camera-capture-${Date.now()}.jpg`, { type: "image/jpeg" }));
+    const file = new File([blob], `camera-capture-${Date.now()}.jpg`, { type: "image/jpeg" });
+    const shouldTranscribe = cameraCaptureMode === "scan-text";
     closeCamera();
+    if (shouldTranscribe) void transcribeEssayImage(file);
+    else handleFile(file);
   }, "image/jpeg", 0.95);
 });
 document.getElementById("cameraDialogClose").addEventListener("click", closeCamera);
@@ -317,17 +334,36 @@ textInput.addEventListener("input", () => {
   updateCheckState();
 });
 
+essayCameraScanButton.addEventListener("click", () => {
+  if (selectedCategory !== "Essay") return;
+  cameraCaptureMode = "scan-text";
+  cameraButton.click();
+});
+essayPhotoScanButton.addEventListener("click", () => {
+  if (selectedCategory === "Essay") essayScanInput.click();
+});
+essayScanInput.addEventListener("change", () => {
+  const file = essayScanInput.files[0];
+  essayScanInput.value = "";
+  if (file && selectedCategory === "Essay") void transcribeEssayImage(file);
+});
+essayVoiceInputButton.addEventListener("click", toggleVoiceInput);
+
 themeInput.addEventListener("input", updateCheckState);
 saveThemeButton.addEventListener("click", () => saveTheme());
 
 clearButton.addEventListener("click", () => {
+  stopVoiceInput(true);
+  cancelEssayScan();
   stopCamera();
   fileInput.value = "";
+  essayScanInput.value = "";
   previewImage.removeAttribute("src");
   previewWrap.hidden = true;
   uploadEmpty.hidden = false;
   textInput.value = "";
   charCount.textContent = "0";
+  essayToolStatus.textContent = "";
   hasImage = false;
   updateCheckState();
   document.getElementById("emptyResult").hidden = false;
@@ -339,6 +375,10 @@ clearButton.addEventListener("click", () => {
 categoryGrid.addEventListener("click", event => {
   const button = event.target.closest(".category");
   if (!button) return;
+  if (selectedCategory === "Essay" && button.dataset.category !== "Essay") {
+    stopVoiceInput(true);
+    cancelEssayScan();
+  }
   categoryGrid.querySelectorAll(".category").forEach(item => item.classList.remove("active"));
   button.classList.add("active");
   selectedCategory = button.dataset.category;
@@ -351,17 +391,17 @@ categoryGrid.addEventListener("click", event => {
   document.getElementById("statusBadge").classList.remove("complete");
 });
 
-function createAnalysisImage() {
-  if (!hasImage) return Promise.resolve(null);
+function createAnalysisImage(sourceImage = previewImage) {
+  if (sourceImage === previewImage && !hasImage) return Promise.resolve(null);
 
-  return previewImage.decode().then(async () => {
-    const scale = Math.min(1, 2048 / Math.max(previewImage.naturalWidth, previewImage.naturalHeight));
+  return sourceImage.decode().then(async () => {
+    const scale = Math.min(1, 2048 / Math.max(sourceImage.naturalWidth, sourceImage.naturalHeight));
     const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(previewImage.naturalWidth * scale));
-    canvas.height = Math.max(1, Math.round(previewImage.naturalHeight * scale));
+    canvas.width = Math.max(1, Math.round(sourceImage.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(sourceImage.naturalHeight * scale));
     const context = canvas.getContext("2d");
     if (!context) throw new Error("Could not prepare the image for analysis.");
-    context.drawImage(previewImage, 0, 0, canvas.width, canvas.height);
+    context.drawImage(sourceImage, 0, 0, canvas.width, canvas.height);
 
     let blob = null;
     for (const quality of [0.82, 0.68, 0.54]) {
@@ -379,6 +419,197 @@ function createAnalysisImage() {
       reader.readAsDataURL(blob);
     });
   });
+}
+
+function appendEssayText(value, source) {
+  const text = value.trim();
+  if (!text) {
+    essayToolStatus.textContent = `No text was recognized from ${source}.`;
+    return false;
+  }
+  const separator = textInput.value && !/\s$/.test(textInput.value) ? "\n" : "";
+  const addition = `${separator}${text}`;
+  if (textInput.value.length + addition.length > MAX_ESSAY_LENGTH) {
+    essayToolStatus.textContent = `The ${source} would exceed the 10,000-character limit. Scan or dictate a shorter section.`;
+    return false;
+  }
+  textInput.value += addition;
+  charCount.textContent = textInput.value.length;
+  updateCheckState();
+  essayToolStatus.textContent = `${source} added. Review and edit the essay text before checking it.`;
+  return true;
+}
+
+function updateEssayToolAvailability() {
+  const scanning = Boolean(essayScanController);
+  const dictating = Boolean(speechRecognition);
+  essayCameraScanButton.disabled = scanning || dictating;
+  essayPhotoScanButton.disabled = scanning || dictating;
+  essayVoiceInputButton.disabled = scanning;
+}
+
+async function transcribeEssayImage(file) {
+  if (essayScanController) return;
+  if (speechRecognition) {
+    essayToolStatus.textContent = "Stop voice dictation before scanning a page.";
+    return;
+  }
+  const controller = new AbortController();
+  essayScanController = controller;
+  essayToolStatus.textContent = "Scanning the page for text...";
+  updateEssayToolAvailability();
+  let imageUrl;
+  try {
+    imageUrl = URL.createObjectURL(file);
+    const sourceImage = new Image();
+    sourceImage.src = imageUrl;
+    const image = await createAnalysisImage(sourceImage);
+    if (controller.signal.aborted) return;
+    const response = await fetch(analysisApiUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: "transcribe", image }),
+      signal: controller.signal
+    });
+    const payload = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error(payload && payload.error
+        ? payload.error
+        : "The text scanner is unavailable. Check the API deployment and try again.");
+    }
+    if (!payload || typeof payload.transcription !== "string") {
+      throw new Error("The text scanner returned an invalid result. Please try again.");
+    }
+    if (controller.signal.aborted) return;
+    if (selectedCategory !== "Essay") {
+      essayToolStatus.textContent = "Essay mode was closed before the scan finished; the scanned text was not added.";
+      return;
+    }
+    appendEssayText(payload.transcription, "Scanned text");
+  } catch (error) {
+    if (error.name !== "AbortError") {
+      essayToolStatus.textContent = error.message || "Text scanning failed. Please try again.";
+    }
+  } finally {
+    if (imageUrl) URL.revokeObjectURL(imageUrl);
+    if (essayScanController === controller) {
+      essayScanController = null;
+      updateEssayToolAvailability();
+    }
+  }
+}
+
+function cancelEssayScan() {
+  if (!essayScanController) return;
+  const controller = essayScanController;
+  essayScanController = null;
+  controller.abort();
+  updateEssayToolAvailability();
+}
+
+function finishSpeechRecognition(recognition, transcript, errorMessage) {
+  if (speechRecognition === recognition) speechRecognition = null;
+  essayVoiceInputButton.setAttribute("aria-pressed", "false");
+  essayVoiceInputButton.textContent = "Dictate by voice";
+  updateEssayToolAvailability();
+  if (discardSpeechTranscript) {
+    discardSpeechTranscript = false;
+    return;
+  }
+  if (transcript.trim()) {
+    appendEssayText(transcript, "Voice transcript");
+  } else if (errorMessage) {
+    essayToolStatus.textContent = errorMessage;
+  } else {
+    essayToolStatus.textContent = "No speech was recognized. Try again in a quiet place.";
+  }
+}
+
+function stopVoiceInput(discardTranscript = false) {
+  if (!speechRecognition) return;
+  discardSpeechTranscript = discardSpeechTranscript || discardTranscript;
+  try {
+    speechRecognition.stop();
+  } catch (error) {
+    speechRecognition = null;
+    essayVoiceInputButton.setAttribute("aria-pressed", "false");
+    essayVoiceInputButton.textContent = "Dictate by voice";
+    updateEssayToolAvailability();
+    if (!discardTranscript) essayToolStatus.textContent = "Could not stop voice dictation. Please try again.";
+  }
+}
+
+function toggleVoiceInput() {
+  if (speechRecognition) {
+    essayToolStatus.textContent = "Finishing dictation...";
+    stopVoiceInput();
+    return;
+  }
+  if (essayScanController) {
+    essayToolStatus.textContent = "Wait for the page scan to finish before dictating.";
+    return;
+  }
+
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRecognition) {
+    essayToolStatus.textContent = "Voice dictation is not supported in this browser. Try a browser with speech recognition or type the text.";
+    return;
+  }
+
+  let recognition;
+  try {
+    recognition = new SpeechRecognition();
+  } catch (error) {
+    essayToolStatus.textContent = "Could not initialize voice dictation. Please try again.";
+    return;
+  }
+  let transcript = "";
+  let errorMessage = "";
+  discardSpeechTranscript = false;
+  recognition.lang = navigator.language || "en-US";
+  recognition.continuous = true;
+  recognition.interimResults = true;
+  recognition.onstart = () => {
+    essayVoiceInputButton.setAttribute("aria-pressed", "true");
+    essayVoiceInputButton.textContent = "Stop dictation";
+    essayToolStatus.textContent = "Listening. Read the student's answer aloud; select Stop dictation when finished.";
+  };
+  recognition.onresult = event => {
+    let interim = "";
+    for (let index = event.resultIndex; index < event.results.length; index += 1) {
+      const result = event.results[index];
+      if (result.isFinal) {
+        const separator = transcript && !/\s$/.test(transcript) ? " " : "";
+        transcript += `${separator}${result[0].transcript}`;
+      }
+      else interim += result[0].transcript;
+    }
+    essayToolStatus.textContent = interim
+      ? `Listening... ${interim}`
+      : "Listening. Read the student's answer aloud; select Stop dictation when finished.";
+  };
+  recognition.onerror = event => {
+    const messages = {
+      "not-allowed": "Microphone permission was denied. Allow microphone access and try again.",
+      "service-not-allowed": "The browser speech service is unavailable.",
+      network: "The browser speech service could not connect. Check your connection and try again.",
+      "no-speech": "No speech was detected. Try again in a quiet place."
+    };
+    errorMessage = messages[event.error] || `Voice dictation failed (${event.error}).`;
+  };
+  recognition.onend = () => finishSpeechRecognition(recognition, transcript, errorMessage);
+  speechRecognition = recognition;
+  updateEssayToolAvailability();
+  essayToolStatus.textContent = "Starting voice dictation...";
+  try {
+    recognition.start();
+  } catch (error) {
+    speechRecognition = null;
+    essayVoiceInputButton.setAttribute("aria-pressed", "false");
+    essayVoiceInputButton.textContent = "Dictate by voice";
+    updateEssayToolAvailability();
+    essayToolStatus.textContent = "Could not start voice dictation. Please try again.";
+  }
 }
 
 function renderAnalysis(result) {

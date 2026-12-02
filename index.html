@@ -88,6 +88,13 @@
           <div class="divider"><span>or</span></div>
 
           <label class="text-label" id="textLabel" for="textInput">Paste slogan or description</label>
+          <div class="essay-tools">
+            <button class="essay-tool-button" id="essayCameraScanButton" type="button">Scan with camera</button>
+            <button class="essay-tool-button" id="essayPhotoScanButton" type="button">Scan a page photo</button>
+            <input id="essayScanInput" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+            <button class="essay-tool-button" id="essayVoiceInputButton" type="button" aria-pressed="false">Dictate by voice</button>
+          </div>
+          <p class="essay-tool-status" id="essayToolStatus" role="status"></p>
           <textarea id="textInput" maxlength="500" placeholder="Type or paste the text you want to check..."></textarea>
           <div class="character-count"><span id="charCount">0</span>/<span id="charLimit">500</span></div>
           <p class="ai-disclosure" id="aiDisclosure">When you select Check, your image, description, theme, and rubric are sent to Google's Gemini API for analysis. On Google's free tier, submitted content may be used to improve Google's products. Avoid sensitive or confidential work.</p>
