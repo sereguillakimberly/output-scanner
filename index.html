@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CanvasCheck - Visual Output Checker</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <aside class="sidebar">
+    <a class="brand" href="#" aria-label="CanvasCheck home">
+      <span class="brand-mark"><span></span><span></span><span></span></span>
+      <span>Canvas<span>Check</span></span>
+    </a>
+
+    <nav class="nav" aria-label="Main navigation">
+      <button class="nav-item active" data-section="checker">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM8 9h8M8 13h5M8 17h3"/></svg>
+        <span>Output Checker</span>
+      </button>
+      <button class="nav-item" data-section="history">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2"/></svg>
+        <span>My History</span>
+      </button>
+      <button class="nav-item" data-section="guidelines">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18H5zM8 7h8M8 11h8M8 15h5"/></svg>
+        <span>Guidelines</span>
+      </button>
+    </nav>
+
+    <div class="sidebar-footer">
+      <button class="profile">
+        <span class="avatar">KR</span>
+        <span class="profile-copy">
+          <strong>Kim Sereguilla</strong>
+          <small>Teacher</small>
+        </span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+      </button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">CREATIVE WORKSPACE</p>
+        <h1>Output Checker</h1>
+      </div>
+      <div class="top-actions">
+        <button class="icon-button" id="themeButton" aria-label="Toggle theme">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9Z"/></svg>
+        </button>
+        <button class="help-button" id="helpButton">How it works</button>
+      </div>
+    </header>
+
+    <section class="workspace">
+      <div class="left-column">
+        <article class="card upload-card">
+          <div class="card-heading">
+            <div>
+              <span class="step">1</span>
+              <h2>Add your output</h2>
+            </div>
+            <button class="clear-button" id="clearButton">Clear</button>
+          </div>
+
+          <div class="drop-zone" id="dropZone">
+            <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp" hidden>
+            <div class="upload-empty" id="uploadEmpty">
+              <span class="upload-icon">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg>
+              </span>
+              <strong>Drop your image here</strong>
+              <p>or <button type="button" id="browseButton">browse files</button></p>
+              <small>PNG, JPG or WEBP · up to 10 MB</small>
+            </div>
+            <div class="preview-wrap" id="previewWrap" hidden>
+              <img id="previewImage" alt="Uploaded output preview">
+              <button class="replace-button" id="replaceButton" type="button">Replace</button>
+            </div>
+          </div>
+
+          <div class="divider"><span>or</span></div>
+
+          <label class="text-label" for="textInput">Paste slogan or description</label>
+          <textarea id="textInput" maxlength="500" placeholder="Type or paste the text you want to check..."></textarea>
+          <div class="character-count"><span id="charCount">0</span>/500</div>
+        </article>
+
+        <article class="card category-card">
+          <div class="card-heading">
+            <div>
+              <span class="step">2</span>
+              <h2>Choose output type</h2>
+            </div>
+            <button class="rubric-button" id="editRubricButton" type="button">Edit rubric</button>
+          </div>
+          <p class="rubric-summary" id="rubricSummary"></p>
+          <div class="category-grid" id="categoryGrid">
+            <button class="category active" data-category="Infographic">
+              <span class="category-icon">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10h4v10M10 20V4h4v16M16 20v-7h4v7M3 20h18"/></svg>
+              </span>
+              <span><strong>Infographic</strong><small>Charts &amp; data</small></span>
+            </button>
+            <button class="category" data-category="Slogan">
+              <span class="category-icon">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18V6h16v12H4zM8 10h8M8 14h5"/></svg>
+              </span>
+              <span><strong>Slogan</strong><small>Short messaging</small></span>
+            </button>
+            <button class="category" data-category="Drawing">
+              <span class="category-icon">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 20 4-1 10-10-3-3L5 16l-1 4ZM13 8l3 3"/></svg>
+              </span>
+              <span><strong>Drawing</strong><small>Illustration &amp; art</small></span>
+            </button>
+            <button class="category" data-category="Poster">
+              <span class="category-icon">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h16v18H4zM7 7h10M7 11h7M7 15h9"/></svg>
+              </span>
+              <span><strong>Poster</strong><small>Print &amp; campaign</small></span>
+            </button>
+          </div>
+        </article>
+
+        <button class="check-button" id="checkButton" disabled>
+          <span>Check my output</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M14 7l5 5-5 5"/></svg>
+        </button>
+      </div>
+
+      <aside class="right-column">
+        <article class="card result-card" id="resultCard">
+          <div class="result-header">
+            <div>
+              <span class="step">3</span>
+              <h2>Check result</h2>
+            </div>
+            <span class="status-badge" id="statusBadge">Waiting</span>
+          </div>
+
+          <div class="empty-result" id="emptyResult">
+            <div class="empty-visual">
+              <span class="ring ring-one"></span>
+              <span class="ring ring-two"></span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>
+            </div>
+            <h3>Your results will appear here</h3>
+            <p>Add an image or text and choose a category to get started.</p>
+          </div>
+
+          <div class="score-content" id="scoreContent" hidden>
+            <div class="score-top">
+              <div class="score-ring" id="scoreRing">
+                <div><strong id="scoreValue">0</strong><span>/100</span></div>
+              </div>
+              <div class="score-copy">
+                <small>Overall score</small>
+                <strong id="scoreTitle">Ready to review</strong>
+                <p id="scoreSummary"></p>
+              </div>
+            </div>
+
+            <div class="criteria" id="criteriaList"></div>
+
+            <div class="suggestion" id="suggestionBox">
+              <span>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 22h4M8.5 14.5A7 7 0 1 1 15.5 14.5C14.5 15.3 14 16 14 17h-4c0-1-.5-1.7-1.5-2.5Z"/></svg>
+              </span>
+              <div>
+                <strong>Suggestion</strong>
+                <p id="suggestionText"></p>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <article class="tips-card">
+          <div class="tips-icon">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3M4.2 5.2l2.1 2.1M3 13h3M18 13h3M17.7 7.3l2.1-2.1M9 21h6M10 17h4M12 6a6 6 0 0 0-3.5 10.9c.9.6 1.5 1.4 1.5 2.1h4c0-.7.6-1.5 1.5-2.1A6 6 0 0 0 12 6Z"/></svg>
+          </div>
+          <div>
+            <strong>Quick tip</strong>
+            <p>Keep one clear message, use readable text, and make sure the main idea stands out.</p>
+          </div>
+        </article>
+      </aside>
+    </section>
+
+    <footer class="site-footer">
+      <div class="copyright-lockup">
+        <span class="copyright-logo" aria-hidden="true">©</span>
+        <span><span id="copyrightYear"></span> Kimberly Y. Sereguilla</span>
+      </div>
+      <span class="footer-note">All rights reserved.</span>
+    </footer>
+  </main>
+
+  <div class="toast" id="toast" role="status"></div>
+
+  <dialog id="helpDialog">
+    <button class="dialog-close" id="dialogClose" aria-label="Close">&times;</button>
+    <h2>How CanvasCheck works</h2>
+    <ol>
+      <li><strong>Add a file or text.</strong> Use a PNG, JPG, WEBP, slogan, or short description.</li>
+      <li><strong>Choose the output type.</strong> This helps apply the right rubric.</li>
+      <li><strong>Review the score.</strong> Check clarity, relevance, readability, and visual impact.</li>
+    </ol>
+  </dialog>
+
+  <dialog id="rubricDialog" class="rubric-dialog">
+    <button class="dialog-close" id="rubricDialogClose" type="button" aria-label="Close">&times;</button>
+    <h2>Edit scoring rubric</h2>
+    <p class="dialog-description">Set the criteria and maximum points for this class rubric. Scores are weighted by each criterion's points. Your rubric is saved in this browser.</p>
+    <form id="rubricForm">
+      <div class="rubric-table-heading">
+        <span>Criterion</span>
+        <span>Max points</span>
+        <span class="sr-only">Remove criterion</span>
+      </div>
+      <div id="rubricRows"></div>
+      <div class="rubric-footer">
+        <button class="add-criterion-button" id="addCriterionButton" type="button">+ Add criterion</button>
+        <strong>Total: <span id="rubricTotal">100</span> points</strong>
+      </div>
+      <p class="rubric-error" id="rubricError" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button class="cancel-button" id="rubricCancelButton" type="button">Cancel</button>
+        <button class="save-button" type="submit">Save rubric</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>
