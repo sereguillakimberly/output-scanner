@@ -6,6 +6,13 @@ const MAX_ESSAY_QUESTION_LENGTH = 1000;
 const REQUESTS_PER_MINUTE = 5;
 const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 const rateLimit = new Map();
+const {
+  firstHeader,
+  getConfig,
+  isAllowedOrigin,
+  requireApprovedUser,
+  sendJson
+} = require("./_lib/access.js");
 
 const reviewSchema = {
   type: "object",
@@ -61,41 +68,6 @@ const transcriptionSchema = {
   properties: { transcription: { type: "string" } },
   required: ["transcription"]
 };
-
-function sendJson(res, status, value) {
-  res.statusCode = status;
-  res.setHeader("Content-Type", "application/json; charset=utf-8");
-  res.end(JSON.stringify(value));
-}
-
-function firstHeader(value) {
-  return Array.isArray(value) ? value[0] : value;
-}
-
-function isAllowedOrigin(req, res) {
-  const origin = req.headers.origin;
-  if (typeof origin !== "string") return false;
-
-  const configuredOrigins = (process.env.ALLOWED_ORIGINS || "")
-    .split(",")
-    .map(value => value.trim())
-    .filter(Boolean);
-  const protocol = firstHeader(req.headers["x-forwarded-proto"]) || "https";
-  const host = firstHeader(req.headers.host);
-  const sameOrigin = host ? `${protocol}://${host}` : "";
-  const allowed = configuredOrigins.length
-    ? configuredOrigins.includes(origin)
-    : origin === sameOrigin;
-
-  if (allowed) {
-    res.setHeader("Access-Control-Allow-Origin", origin);
-    res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type");
-    res.setHeader("Access-Control-Max-Age", "600");
-    res.setHeader("Vary", "Origin");
-  }
-  return allowed;
-}
 
 function validImageDataUrl(image) {
   return typeof image === "string" && image.length <= MAX_IMAGE_DATA_URL_LENGTH &&
@@ -254,7 +226,7 @@ function extractGeminiText(response) {
 }
 
 module.exports = async function handler(req, res) {
-  if (!isAllowedOrigin(req, res)) {
+  if (!isAllowedOrigin(req, res, "POST, OPTIONS")) {
     return sendJson(res, 403, { error: "This site is not allowed to use the review service." });
   }
   if (req.method === "OPTIONS") {
@@ -264,9 +236,6 @@ module.exports = async function handler(req, res) {
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST, OPTIONS");
     return sendJson(res, 405, { error: "Use POST to request an AI review." });
-  }
-  if (isRateLimited(req)) {
-    return sendJson(res, 429, { error: "Too many reviews. Please wait a minute and try again." });
   }
   const contentLength = Number(req.headers["content-length"] || 0);
   if (contentLength > MAX_REQUEST_BYTES) {
@@ -297,6 +266,18 @@ module.exports = async function handler(req, res) {
       return sendJson(res, 400, { error: "Provide a valid page image to scan." });
     }
     return sendJson(res, 400, { error: "The review input is invalid or too large. Try a smaller image." });
+  }
+  let accessConfig;
+  try {
+    accessConfig = getConfig();
+  } catch (error) {
+    console.error("Teacher access configuration is incomplete:", error.message);
+    return sendJson(res, 503, { error: "Secure teacher access is not configured. Ask the application owner to finish setup." });
+  }
+  const access = await requireApprovedUser(req, res, accessConfig);
+  if (!access) return;
+  if (isRateLimited(req)) {
+    return sendJson(res, 429, { error: "Too many reviews. Please wait a minute and try again." });
   }
   if (!process.env.GEMINI_API_KEY) {
     return sendJson(res, 503, { error: "The AI service is not configured. Add GEMINI_API_KEY in Vercel project settings." });

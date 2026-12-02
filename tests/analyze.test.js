@@ -8,7 +8,8 @@ function request(options = {}) {
   const headers = {
     host: "scanner.test",
     "x-forwarded-proto": "https",
-    "x-forwarded-for": `192.0.2.${++requestId}`
+    "x-forwarded-for": `192.0.2.${++requestId}`,
+    authorization: options.authorization === undefined ? "Bearer test-token" : options.authorization
   };
   if (options.origin !== null) headers.origin = options.origin || "https://scanner.test";
 
@@ -20,11 +21,52 @@ function request(options = {}) {
     end(value = "") { this.body = value; }
   };
   const req = { method: options.method || "POST", headers, body: options.body };
-  return handler(req, res).then(() => ({
-    statusCode: res.statusCode,
-    headers: res.headers,
-    body: res.body ? JSON.parse(res.body) : null
-  }));
+  const config = {
+    SUPABASE_URL: process.env.SUPABASE_URL,
+    SUPABASE_ANON_KEY: process.env.SUPABASE_ANON_KEY,
+    SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
+    OWNER_EMAIL: process.env.OWNER_EMAIL
+  };
+  process.env.SUPABASE_URL = "https://project.supabase.co";
+  process.env.SUPABASE_ANON_KEY = "test-anon";
+  process.env.SUPABASE_SERVICE_ROLE_KEY = "test-service-role";
+  process.env.OWNER_EMAIL = "owner@example.com";
+  const upstreamFetch = global.fetch;
+  global.fetch = async (url, fetchOptions = {}) => {
+    const requestUrl = String(url);
+    if (requestUrl.endsWith("/auth/v1/user")) {
+      if (!fetchOptions.headers || fetchOptions.headers.Authorization !== "Bearer test-token") {
+        return { ok: false, status: 401, json: async () => ({}) };
+      }
+      const user = options.authUser || {
+        id: "11111111-1111-4111-8111-111111111111",
+        email: "teacher@example.com",
+        email_confirmed_at: "2025-01-01T00:00:00.000Z"
+      };
+      return { ok: true, status: 200, json: async () => user };
+    }
+    if (requestUrl.includes("/rest/v1/teacher_access_requests")) {
+      const requests = options.accessRequests === undefined
+        ? [{ id: "22222222-2222-4222-8222-222222222222", status: "approved" }]
+        : options.accessRequests;
+      return { ok: true, status: 200, text: async () => JSON.stringify(requests) };
+    }
+    return upstreamFetch(url, fetchOptions);
+  };
+
+  return handler(req, res)
+    .then(() => ({
+      statusCode: res.statusCode,
+      headers: res.headers,
+      body: res.body ? JSON.parse(res.body) : null
+    }))
+    .finally(() => {
+      global.fetch = upstreamFetch;
+      Object.entries(config).forEach(([name, value]) => {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      });
+    });
 }
 
 function validBody() {
@@ -61,6 +103,60 @@ test("rejects duplicate rubric labels", async t => {
   body.rubric = [{ name: "Clarity", points: 50 }, { name: "clarity", points: 50 }];
   const response = await request({ body });
   assert.equal(response.statusCode, 400);
+});
+
+test("requires a confirmed signed-in user before using the review service", async t => {
+  const previousKey = process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  t.after(() => {
+    if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previousKey;
+  });
+
+  const unauthenticated = await request({ authorization: null, body: validBody() });
+  assert.equal(unauthenticated.statusCode, 401);
+
+  const unconfirmed = await request({
+    authUser: {
+      id: "11111111-1111-4111-8111-111111111111",
+      email: "teacher@example.com"
+    },
+    body: validBody()
+  });
+  assert.equal(unconfirmed.statusCode, 401);
+});
+
+test("requires owner approval for a teacher review request", async t => {
+  const previousKey = process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  t.after(() => {
+    if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previousKey;
+  });
+
+  const response = await request({ accessRequests: [], body: validBody() });
+  assert.equal(response.statusCode, 403);
+  assert.match(response.body.error, /owner approval/i);
+});
+
+test("allows the configured owner without a teacher access-request row", async t => {
+  const previousKey = process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  t.after(() => {
+    if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previousKey;
+  });
+
+  const response = await request({
+    authUser: {
+      id: "33333333-3333-4333-8333-333333333333",
+      email: "owner@example.com",
+      email_confirmed_at: "2025-01-01T00:00:00.000Z"
+    },
+    body: validBody()
+  });
+  assert.equal(response.statusCode, 503);
+  assert.match(response.body.error, /GEMINI_API_KEY/);
 });
 
 test("reports missing provider configuration instead of returning a fake score", async t => {

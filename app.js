@@ -45,6 +45,9 @@ let cameraCaptureMode = "capture";
 let speechRecognition = null;
 let discardSpeechTranscript = false;
 let essayScanController = null;
+let authClient = null;
+let authSession = null;
+let authStateSequence = 0;
 
 const defaultRubric = [
   { name: "Clarity", points: 25 },
@@ -407,6 +410,311 @@ categoryGrid.addEventListener("click", event => {
   document.getElementById("statusBadge").classList.remove("complete");
 });
 
+const authGate = document.getElementById("authGate");
+const authStatus = document.getElementById("authStatus");
+const signInPanel = document.getElementById("signInPanel");
+const accessRequestPanel = document.getElementById("accessRequestPanel");
+const signInForm = document.getElementById("signInForm");
+const signInEmail = document.getElementById("signInEmail");
+const sendSignInLinkButton = document.getElementById("sendSignInLinkButton");
+const requestAccessButton = document.getElementById("requestAccessButton");
+const accessRequestTitle = document.getElementById("accessRequestTitle");
+const accessRequestMessage = document.getElementById("accessRequestMessage");
+const retryAccessButton = document.getElementById("retryAccessButton");
+const appSidebar = document.getElementById("appSidebar");
+const appWorkspace = document.getElementById("appWorkspace");
+const accountStrip = document.getElementById("accountStrip");
+const accountEmail = document.getElementById("accountEmail");
+const signOutButton = document.getElementById("signOutButton");
+const ownerAccessPanel = document.getElementById("ownerAccessPanel");
+const ownerQueueStatus = document.getElementById("ownerQueueStatus");
+const accessApiUrl = "/api/access";
+
+async function callAccessApi(method, body) {
+  if (!authSession || !authSession.access_token) {
+    throw new Error("Your sign-in has expired. Sign in again to continue.");
+  }
+  const headers = { Authorization: `Bearer ${authSession.access_token}` };
+  const options = { method, headers };
+  if (body) {
+    headers["Content-Type"] = "application/json";
+    options.body = JSON.stringify(body);
+  }
+  const response = await fetch(accessApiUrl, options);
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new Error(payload && payload.error ? payload.error : "Could not check application access.");
+  }
+  return payload;
+}
+
+function updateAccountDisplay(session, role) {
+  const email = session.user.email || "Teacher";
+  accountEmail.textContent = email;
+  accountStrip.hidden = false;
+  document.getElementById("profileName").textContent =
+    session.user.user_metadata && session.user.user_metadata.full_name
+      ? session.user.user_metadata.full_name
+      : email;
+  document.getElementById("profileRole").textContent = role === "owner" ? "Owner" : "Teacher";
+  document.getElementById("profileAvatar").textContent = email.charAt(0).toUpperCase();
+}
+
+function renderAccessRow(container, request, actions) {
+  const row = document.createElement("article");
+  row.className = "access-request-row";
+  const info = document.createElement("div");
+  info.className = "access-request-info";
+  const email = document.createElement("strong");
+  email.textContent = request.email;
+  const details = document.createElement("small");
+  const requestedAt = request.requested_at ? new Date(request.requested_at) : null;
+  const requestedLabel = requestedAt && !Number.isNaN(requestedAt.getTime())
+    ? requestedAt.toLocaleString()
+    : "Request date unavailable";
+  details.textContent = `${request.status} · ${requestedLabel}`;
+  info.append(email, details);
+  row.append(info);
+  if (actions && actions.length) {
+    const actionGroup = document.createElement("div");
+    actionGroup.className = "access-request-actions";
+    actions.forEach(action => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = action.label;
+      button.dataset.requestId = request.id;
+      button.dataset.action = action.status;
+      actionGroup.append(button);
+    });
+    row.append(actionGroup);
+  }
+  container.append(row);
+}
+
+function renderAccessGroup(container, requests, emptyMessage, actionFactory) {
+  container.replaceChildren();
+  if (!requests.length) {
+    const empty = document.createElement("p");
+    empty.className = "auth-status";
+    empty.textContent = emptyMessage;
+    container.append(empty);
+    return;
+  }
+  requests.forEach(request => renderAccessRow(container, request, actionFactory(request)));
+}
+
+function renderOwnerQueue(requests) {
+  const pending = requests.filter(request => request.status === "pending");
+  const approved = requests.filter(request => request.status === "approved");
+  const inactive = requests.filter(request => request.status === "denied" || request.status === "revoked");
+  renderAccessGroup(
+    document.getElementById("pendingAccessRequests"),
+    pending,
+    "No pending requests.",
+    () => [
+      { label: "Approve", status: "approved" },
+      { label: "Deny", status: "denied" }
+    ]
+  );
+  renderAccessGroup(
+    document.getElementById("approvedAccessRequests"),
+    approved,
+    "No approved teachers.",
+    () => [{ label: "Revoke", status: "revoked" }]
+  );
+  renderAccessGroup(
+    document.getElementById("inactiveAccessRequests"),
+    inactive,
+    "No denied or revoked requests.",
+    () => []
+  );
+}
+
+async function renderAuthState(session) {
+  const sequence = ++authStateSequence;
+  authSession = session;
+  ownerQueueStatus.textContent = "";
+  if (!session) {
+    authGate.hidden = false;
+    signInPanel.hidden = false;
+    accessRequestPanel.hidden = true;
+    ownerAccessPanel.hidden = true;
+    appSidebar.hidden = true;
+    appWorkspace.hidden = true;
+    accountStrip.hidden = true;
+    authStatus.textContent = "Sign in with your email to request access.";
+    return;
+  }
+
+  authGate.hidden = true;
+  signInPanel.hidden = true;
+  accessRequestPanel.hidden = true;
+  appSidebar.hidden = true;
+  appWorkspace.hidden = true;
+  accountStrip.hidden = false;
+  updateAccountDisplay(session, "teacher");
+  authStatus.textContent = "Checking your application access...";
+
+  try {
+    const access = await callAccessApi("GET");
+    if (sequence !== authStateSequence) return;
+    if (access.role === "owner") {
+      updateAccountDisplay(session, "owner");
+      appSidebar.hidden = false;
+      appWorkspace.hidden = false;
+      ownerAccessPanel.hidden = false;
+      renderOwnerQueue(access.requests);
+      return;
+    }
+
+    ownerAccessPanel.hidden = true;
+    if (access.role !== "teacher") throw new Error("The access service returned an invalid response.");
+    if (access.status === "approved") {
+      updateAccountDisplay(session, "teacher");
+      appSidebar.hidden = false;
+      appWorkspace.hidden = false;
+      return;
+    }
+
+    authGate.hidden = false;
+    accessRequestPanel.hidden = false;
+    if (access.status === "pending") {
+      accessRequestTitle.textContent = "Request pending";
+      accessRequestMessage.textContent = "Your request has been sent to the application owner. You can use the scanner after it is approved.";
+      requestAccessButton.hidden = true;
+      retryAccessButton.textContent = "Check approval status";
+      retryAccessButton.hidden = false;
+    } else {
+      accessRequestTitle.textContent = access.status === "not_requested"
+        ? "Request application access"
+        : "Access not approved";
+      accessRequestMessage.textContent = access.status === "not_requested"
+        ? "Your email is verified. Request permission from the application owner to use the scanner."
+        : "Your previous request is no longer active. You can ask the application owner to review access again.";
+      requestAccessButton.textContent = access.status === "not_requested" ? "Request access" : "Request access again";
+      requestAccessButton.hidden = false;
+      retryAccessButton.hidden = true;
+    }
+    authStatus.textContent = "";
+  } catch (error) {
+    if (sequence !== authStateSequence) return;
+    authGate.hidden = false;
+    signInPanel.hidden = true;
+    accessRequestPanel.hidden = false;
+    ownerAccessPanel.hidden = true;
+    appSidebar.hidden = true;
+    appWorkspace.hidden = true;
+    accessRequestTitle.textContent = "Could not check access";
+    accessRequestMessage.textContent = error.message || "Could not check application access. Please try again.";
+    requestAccessButton.hidden = true;
+    retryAccessButton.hidden = false;
+    authStatus.textContent = "";
+  }
+}
+
+signInForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  if (!authClient) return;
+  sendSignInLinkButton.disabled = true;
+  authStatus.textContent = "Sending a secure sign-in link...";
+  try {
+    const { error } = await authClient.auth.signInWithOtp({
+      email: signInEmail.value.trim(),
+      options: { emailRedirectTo: window.location.origin, shouldCreateUser: true }
+    });
+    if (error) throw error;
+    authStatus.textContent = "If this email can sign in, a secure link will arrive shortly. Check your inbox and spam folder.";
+  } catch (error) {
+    authStatus.textContent = error.message || "Could not send a sign-in link. Please try again.";
+  } finally {
+    sendSignInLinkButton.disabled = false;
+  }
+});
+
+requestAccessButton.addEventListener("click", async () => {
+  requestAccessButton.disabled = true;
+  try {
+    await callAccessApi("POST", {});
+    await renderAuthState(authSession);
+  } catch (error) {
+    accessRequestMessage.textContent = error.message || "Could not submit your access request.";
+  } finally {
+    requestAccessButton.disabled = false;
+  }
+});
+
+retryAccessButton.addEventListener("click", async () => {
+  retryAccessButton.disabled = true;
+  await renderAuthState(authSession);
+  retryAccessButton.disabled = false;
+});
+
+ownerAccessPanel.addEventListener("click", async event => {
+  const button = event.target.closest("button[data-request-id]");
+  if (!button) return;
+  button.disabled = true;
+  ownerQueueStatus.textContent = "Updating teacher access...";
+  try {
+    await callAccessApi("PATCH", {
+      id: button.dataset.requestId,
+      status: button.dataset.action
+    });
+    await renderAuthState(authSession);
+    ownerQueueStatus.textContent = "Teacher access updated.";
+  } catch (error) {
+    ownerQueueStatus.textContent = error.message || "Could not update teacher access.";
+    button.disabled = false;
+  }
+});
+
+signOutButton.addEventListener("click", async () => {
+  if (!authClient) return;
+  signOutButton.disabled = true;
+  try {
+    const { error } = await authClient.auth.signOut();
+    if (error) throw error;
+  } catch (error) {
+    authStatus.textContent = error.message || "Could not sign out. Please try again.";
+  } finally {
+    signOutButton.disabled = false;
+  }
+});
+
+async function initializeTeacherAccess() {
+  try {
+    if (!window.supabase || typeof window.supabase.createClient !== "function") {
+      throw new Error("The secure sign-in library could not be loaded. Check your internet connection and reload.");
+    }
+    const response = await fetch("/api/auth-config");
+    const config = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error(config && config.error ? config.error : "Secure sign-in is not configured.");
+    }
+    if (!config || typeof config.supabaseUrl !== "string" || typeof config.anonKey !== "string") {
+      throw new Error("Secure sign-in returned invalid configuration.");
+    }
+    authClient = window.supabase.createClient(config.supabaseUrl, config.anonKey, {
+      auth: { autoRefreshToken: true, persistSession: true, detectSessionInUrl: true }
+    });
+    authClient.auth.onAuthStateChange((_event, session) => {
+      void renderAuthState(session);
+    });
+    const { data, error } = await authClient.auth.getSession();
+    if (error) throw error;
+    sendSignInLinkButton.disabled = false;
+    await renderAuthState(data.session);
+  } catch (error) {
+    authGate.hidden = false;
+    signInPanel.hidden = true;
+    accessRequestPanel.hidden = true;
+    appSidebar.hidden = true;
+    appWorkspace.hidden = true;
+    authStatus.textContent = error.message || "Secure teacher sign-in could not be initialized.";
+  }
+}
+
+void initializeTeacherAccess();
+
 function createAnalysisImage(sourceImage = previewImage) {
   if (sourceImage === previewImage && !hasImage) return Promise.resolve(null);
 
@@ -481,9 +789,15 @@ async function transcribeEssayImage(file) {
     sourceImage.src = imageUrl;
     const image = await createAnalysisImage(sourceImage);
     if (controller.signal.aborted) return;
+    const { data: sessionData, error: sessionError } = await authClient.auth.getSession();
+    if (sessionError) throw sessionError;
+    if (!sessionData.session) throw new Error("Your sign-in has expired. Sign in again to continue.");
     const response = await fetch(analysisApiUrl, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${sessionData.session.access_token}`
+      },
       body: JSON.stringify({ mode: "transcribe", image }),
       signal: controller.signal
     });
@@ -779,9 +1093,15 @@ checkButton.addEventListener("click", async () => {
 
   try {
     const image = selectedCategory === "Essay" ? null : await createAnalysisImage();
+    const { data: sessionData, error: sessionError } = await authClient.auth.getSession();
+    if (sessionError) throw sessionError;
+    if (!sessionData.session) throw new Error("Your sign-in has expired. Sign in again to continue.");
     const response = await fetch(analysisApiUrl, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${sessionData.session.access_token}`
+      },
       body: JSON.stringify({
         image,
         description: textInput.value.trim(),
