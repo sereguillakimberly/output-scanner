@@ -39,7 +39,8 @@ function invoke(handler, options = {}) {
     SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
     OWNER_EMAIL: process.env.OWNER_EMAIL,
     supabase_anon_key: process.env.supabase_anon_key,
-    supabase_service_role_key: process.env.supabase_service_role_key
+    supabase_service_role_key: process.env.supabase_service_role_key,
+    SUPABSE_ANON_KEY: process.env.SUPABSE_ANON_KEY
   };
   process.env.SUPABASE_URL = "https://project.supabase.co";
   process.env.SUPABASE_ANON_KEY = "test-anon";
@@ -50,6 +51,11 @@ function invoke(handler, options = {}) {
     delete process.env.SUPABASE_SERVICE_ROLE_KEY;
     process.env.supabase_anon_key = "test-anon-lower";
     process.env.supabase_service_role_key = "test-service-role-lower";
+  }
+  if (options.misspelledAnonKey) {
+    delete process.env.SUPABASE_ANON_KEY;
+    delete process.env.supabase_anon_key;
+    process.env.SUPABSE_ANON_KEY = "test-anon-misspelled";
   }
   const originalFetch = global.fetch;
   const state = options.state || { requests: [] };
@@ -136,6 +142,12 @@ test("accepts lowercase Supabase key variables for existing deployments", async 
   const access = await invoke(accessHandler, { method: "GET", state, lowercaseKeys: true });
   assert.equal(access.statusCode, 200);
   assert.deepEqual(state.serviceRoleApiKeys, ["test-service-role-lower"]);
+});
+
+test("accepts the existing misspelled Supabase anon key variable", async () => {
+  const config = await invoke(authConfigHandler, { origin: null, misspelledAnonKey: true });
+  assert.equal(config.statusCode, 200);
+  assert.equal(config.body.anonKey, "test-anon-misspelled");
 });
 
 test("creates a pending teacher request and returns its current status", async () => {

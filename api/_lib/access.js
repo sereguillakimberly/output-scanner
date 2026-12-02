@@ -33,7 +33,7 @@ function isAllowedOrigin(req, res, methods = "GET, POST, PATCH, OPTIONS") {
 
 function getConfig() {
   const rawUrl = process.env.SUPABASE_URL;
-  const anonKey = process.env.SUPABASE_ANON_KEY || process.env.supabase_anon_key;
+  const anonKey = process.env.SUPABASE_ANON_KEY || process.env.supabase_anon_key || process.env.SUPABSE_ANON_KEY;
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.supabase_service_role_key;
   const ownerEmail = process.env.OWNER_EMAIL;
   if (!rawUrl || !anonKey || !serviceRoleKey || !ownerEmail || !ownerEmail.trim()) {
