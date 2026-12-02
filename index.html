@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="analysis-api-url" content="">
   <title>CanvasCheck - Visual Output Checker</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -89,6 +90,7 @@
           <label class="text-label" for="textInput">Paste slogan or description</label>
           <textarea id="textInput" maxlength="500" placeholder="Type or paste the text you want to check..."></textarea>
           <div class="character-count"><span id="charCount">0</span>/500</div>
+          <p class="ai-disclosure">When you select Check, your image, description, theme, and rubric are sent to OpenAI for analysis. Avoid sensitive or confidential work.</p>
         </article>
 
         <article class="card category-card">
@@ -106,7 +108,7 @@
               <input id="themeInput" type="text" maxlength="160" placeholder="e.g. Protecting our oceans">
               <button class="save-theme-button" id="saveThemeButton" type="button">Save theme</button>
             </div>
-            <p class="theme-help">Saved in this browser. Theme matching compares key words in your text description and affects a Relevance or Theme rubric criterion. Images are not interpreted.</p>
+            <p class="theme-help">Saved in this browser and included in the AI review when set.</p>
           </div>
           <div class="category-grid" id="categoryGrid">
             <button class="category active" data-category="Infographic">
@@ -137,7 +139,7 @@
         </article>
 
         <button class="check-button" id="checkButton" disabled>
-          <span>Check my output</span>
+          <span>AI review my output</span>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M14 7l5 5-5 5"/></svg>
         </button>
       </div>
@@ -175,6 +177,14 @@
             </div>
 
             <div class="criteria" id="criteriaList"></div>
+
+            <section class="visual-review" id="visualReview" hidden>
+              <h3>Color combination</h3>
+              <p id="colorAssessment"></p>
+              <div class="palette-list" id="paletteList"></div>
+              <h3>Possible improvements</h3>
+              <ul id="improvementsList"></ul>
+            </section>
 
             <div class="suggestion" id="suggestionBox">
               <span>
@@ -217,7 +227,7 @@
     <ol>
       <li><strong>Add a file or text.</strong> Use a PNG, JPG, WEBP, slogan, or short description.</li>
       <li><strong>Choose the output type.</strong> This helps apply the right rubric.</li>
-      <li><strong>Review the score.</strong> Check clarity, relevance, readability, and visual impact.</li>
+      <li><strong>Review the AI feedback.</strong> Scores and color/design observations are estimates, not objective grades.</li>
     </ol>
   </dialog>
 

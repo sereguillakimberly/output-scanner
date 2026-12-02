@@ -13,6 +13,7 @@ const clearButton = document.getElementById("clearButton");
 const checkButton = document.getElementById("checkButton");
 const categoryGrid = document.getElementById("categoryGrid");
 const toast = document.getElementById("toast");
+const analysisApiUrl = document.querySelector('meta[name="analysis-api-url"]').content || "/api/analyze";
 const rubricDialog = document.getElementById("rubricDialog");
 const rubricRows = document.getElementById("rubricRows");
 const rubricForm = document.getElementById("rubricForm");
@@ -51,6 +52,7 @@ function updateCheckState() {
 
 function validRubric(value) {
   return Array.isArray(value) && value.length > 0 && value.length <= 8 &&
+    new Set(value.map(item => item && typeof item.name === "string" ? item.name.trim().toLowerCase() : "")).size === value.length &&
     value.every(item =>
       item && typeof item.name === "string" && item.name.trim().length > 0 &&
       Number.isInteger(item.points) && item.points >= 1 && item.points <= 100
@@ -89,24 +91,6 @@ function saveTheme(showConfirmation = true) {
     showToast("Could not save the theme. It will apply to this check only.");
     return false;
   }
-}
-
-const themeStopWords = new Set([
-  "a", "an", "and", "are", "as", "at", "be", "by", "for", "from", "in", "into",
-  "is", "it", "of", "on", "or", "our", "the", "their", "to", "with", "your"
-]);
-
-function themeMatch(theme, description) {
-  const terms = [...new Set(
-    theme.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().match(/[a-z0-9]+/g) || []
-  )].filter(term => !themeStopWords.has(term));
-  if (!terms.length) return null;
-
-  const descriptionTerms = new Set(
-    description.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().match(/[a-z0-9]+/g) || []
-  );
-  const matched = terms.filter(term => descriptionTerms.has(term)).length;
-  return { score: Math.round(30 + 70 * matched / terms.length), matched, total: terms.length };
 }
 
 function updateRubricSummary() {
@@ -299,93 +283,164 @@ categoryGrid.addEventListener("click", event => {
   selectedCategory = button.dataset.category;
 });
 
-function seedForCategory(category) {
-  const bases = {
-    Infographic: [82, 88, 79, 84],
-    Slogan: [86, 92, 88, 80],
-    Drawing: [78, 84, 76, 91],
-    Poster: [84, 86, 90, 87]
-  };
-  return bases[category];
+function createAnalysisImage() {
+  if (!hasImage) return Promise.resolve(null);
+
+  return previewImage.decode().then(async () => {
+    const scale = Math.min(1, 1600 / Math.max(previewImage.naturalWidth, previewImage.naturalHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(previewImage.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(previewImage.naturalHeight * scale));
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Could not prepare the image for analysis.");
+    context.drawImage(previewImage, 0, 0, canvas.width, canvas.height);
+
+    let blob = null;
+    for (const quality of [0.82, 0.68, 0.54]) {
+      blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", quality));
+      if (!blob) throw new Error("Could not prepare the image for analysis.");
+      if (blob.size <= 2400000) break;
+    }
+    if (blob.size > 2400000) {
+      throw new Error("This image is too detailed to upload safely. Try a smaller image.");
+    }
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error("Could not read the prepared image."));
+      reader.readAsDataURL(blob);
+    });
+  });
 }
 
-checkButton.addEventListener("click", () => {
-  const theme = themeInput.value.trim();
+function renderAnalysis(result) {
+  if (!result || !Array.isArray(result.scores) || result.scores.length !== rubric.length) {
+    throw new Error("The AI returned an incomplete review. Please try again.");
+  }
+
+  const scoreByName = new Map(result.scores.map(item => [
+    typeof item.criterion === "string" ? item.criterion.trim().toLowerCase() : "",
+    item
+  ]));
+  const criterionScores = rubric.map(criterion => {
+    const item = scoreByName.get(criterion.name.trim().toLowerCase());
+    if (!item || !Number.isInteger(item.score) || item.score < 0 || item.score > 100 ||
+        typeof item.feedback !== "string") {
+      throw new Error(`The AI returned an invalid score for "${criterion.name}". Please try again.`);
+    }
+    return item;
+  });
+  if (typeof result.overallFeedback !== "string" ||
+      typeof result.colorAssessment !== "string" ||
+      !Array.isArray(result.palette) || !Array.isArray(result.improvements) ||
+      result.improvements.some(item => typeof item !== "string")) {
+    throw new Error("The AI returned an incomplete review. Please try again.");
+  }
+
+  const totalPoints = rubric.reduce((sum, item) => sum + item.points, 0);
+  const earnedPoints = rubric.reduce(
+    (sum, item, i) => sum + item.points * criterionScores[i].score / 100, 0
+  );
+  const overall = Math.round(earnedPoints / totalPoints * 100);
+
+  document.getElementById("emptyResult").hidden = true;
+  document.getElementById("scoreContent").hidden = false;
+  document.getElementById("statusBadge").textContent = "AI review complete";
+  document.getElementById("statusBadge").classList.add("complete");
+  document.getElementById("scoreValue").textContent = overall;
+  document.getElementById("scoreRing").style.setProperty("--score", `${overall * 3.6}deg`);
+  document.getElementById("scoreTitle").textContent =
+    overall >= 90 ? "Excellent work" : overall >= 80 ? "Strong output" : "Needs refinement";
+  document.getElementById("scoreSummary").textContent = result.overallFeedback;
+
+  const criteriaList = document.getElementById("criteriaList");
+  criteriaList.replaceChildren();
+  rubric.forEach((criterion, i) => {
+    const item = criterionScores[i];
+    const row = document.createElement("div");
+    row.className = "criterion";
+    const label = document.createElement("label");
+    label.textContent = criterion.name;
+    const track = document.createElement("div");
+    track.className = "criterion-track";
+    const bar = document.createElement("span");
+    bar.style.width = `${item.score}%`;
+    track.append(bar);
+    const points = document.createElement("strong");
+    const earned = criterion.points * item.score / 100;
+    points.textContent = `${Number(earned.toFixed(1))}/${criterion.points}`;
+    const feedback = document.createElement("p");
+    feedback.className = "criterion-feedback";
+    feedback.textContent = item.feedback;
+    row.append(label, track, points, feedback);
+    criteriaList.append(row);
+  });
+
+  const visualReview = document.getElementById("visualReview");
+  visualReview.hidden = !hasImage;
+  document.getElementById("colorAssessment").textContent = result.colorAssessment;
+  const paletteList = document.getElementById("paletteList");
+  paletteList.replaceChildren();
+  result.palette.forEach(color => {
+    if (!color || !/^#[0-9a-f]{6}$/i.test(color.hex) || typeof color.name !== "string") return;
+    const chip = document.createElement("div");
+    chip.className = "palette-chip";
+    const swatch = document.createElement("span");
+    swatch.style.backgroundColor = color.hex;
+    swatch.setAttribute("aria-label", color.hex);
+    const name = document.createElement("span");
+    name.textContent = `${color.name} (${color.hex.toUpperCase()})`;
+    chip.append(swatch, name);
+    paletteList.append(chip);
+  });
+  const improvementsList = document.getElementById("improvementsList");
+  improvementsList.replaceChildren();
+  result.improvements.forEach(improvement => {
+    const item = document.createElement("li");
+    item.textContent = improvement;
+    improvementsList.append(item);
+  });
+  document.getElementById("suggestionText").textContent =
+    result.improvements[0] || result.overallFeedback;
+}
+
+checkButton.addEventListener("click", async () => {
   saveTheme(false);
   checkButton.disabled = true;
-  checkButton.querySelector("span").textContent = "Checking...";
-  setTimeout(() => {
-    const text = textInput.value.trim();
-    const fileNameSeed = hasImage ? previewImage.src.length % 9 : 0;
-    const textBonus = text.length >= 20 ? Math.min(6, Math.floor(text.length / 35)) : text.length ? 2 : 0;
-    const baseScores = seedForCategory(selectedCategory);
-    const match = theme && text ? themeMatch(theme, text) : null;
-    const criterionScores = rubric.map((criterion, i) => {
-      if (match && /relevan|theme/i.test(criterion.name)) return match.score;
-      return Math.min(100, baseScores[i % baseScores.length] + textBonus - (i === 2 ? fileNameSeed : 0));
+  checkButton.querySelector("span").textContent = "Analyzing...";
+  document.getElementById("statusBadge").textContent = "Analyzing";
+  document.getElementById("statusBadge").classList.remove("complete");
+
+  try {
+    const image = await createAnalysisImage();
+    const response = await fetch(analysisApiUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        image,
+        description: textInput.value.trim(),
+        theme: themeInput.value.trim(),
+        category: selectedCategory,
+        rubric
+      })
     });
-    const totalPoints = rubric.reduce((sum, criterion) => sum + criterion.points, 0);
-    const earnedPoints = rubric.reduce(
-      (sum, criterion, i) => sum + criterion.points * criterionScores[i] / 100, 0
-    );
-    const overall = Math.round(earnedPoints / totalPoints * 100);
-
-    document.getElementById("emptyResult").hidden = true;
-    const scoreContent = document.getElementById("scoreContent");
-    scoreContent.hidden = false;
-    document.getElementById("statusBadge").textContent = "Complete";
-    document.getElementById("statusBadge").classList.add("complete");
-
-    document.getElementById("scoreValue").textContent = overall;
-    document.getElementById("scoreRing").style.setProperty("--score", `${overall * 3.6}deg`);
-
-    const title = overall >= 90 ? "Excellent work" : overall >= 80 ? "Strong output" : "Needs refinement";
-    document.getElementById("scoreTitle").textContent = title;
-    const scoreSummary = document.getElementById("scoreSummary");
-    if (!theme) {
-      scoreSummary.textContent =
-        overall >= 80 ? "Clear message and polished presentation." : "A few improvements can strengthen the result.";
-    } else if (!text) {
-      scoreSummary.textContent = "Theme match not assessed; add a text description to compare against the class theme.";
-    } else if (match) {
-      const hasThemeCriterion = rubric.some(criterion => /relevan|theme/i.test(criterion.name));
-      scoreSummary.textContent = hasThemeCriterion
-        ? `Theme match: ${match.matched} of ${match.total} key terms found in the description.`
-        : `Theme match: ${match.matched} of ${match.total} key terms. Add a Relevance or Theme rubric criterion to include it in the score.`;
-    } else {
-      scoreSummary.textContent = "The theme has no matchable keywords. Add a text description and a Relevance or Theme criterion.";
+    const payload = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error(payload && payload.error
+        ? payload.error
+        : "The AI review service is unavailable. Deploy the site with its Vercel API configured.");
     }
-
-    const criteriaList = document.getElementById("criteriaList");
-    criteriaList.replaceChildren();
-    rubric.forEach((criterion, i) => {
-      const row = document.createElement("div");
-      row.className = "criterion";
-      const label = document.createElement("label");
-      label.textContent = criterion.name;
-      const track = document.createElement("div");
-      track.className = "criterion-track";
-      const bar = document.createElement("span");
-      bar.style.width = `${criterionScores[i]}%`;
-      track.append(bar);
-      const points = document.createElement("strong");
-      const earned = criterion.points * criterionScores[i] / 100;
-      points.textContent = `${Number(earned.toFixed(1))}/${criterion.points}`;
-      row.append(label, track, points);
-      criteriaList.append(row);
-    });
-
-    const suggestions = {
-      Infographic: "Group related details more closely and reduce long text blocks for faster scanning.",
-      Slogan: "Use a short, memorable verb and remove any words that do not add meaning.",
-      Drawing: "Strengthen contrast around the focal point and leave more visual breathing room.",
-      Poster: "Create one dominant headline and use a consistent hierarchy for supporting text."
-    };
-    document.getElementById("suggestionText").textContent = suggestions[selectedCategory];
-
-    checkButton.querySelector("span").textContent = "Check my output";
+    renderAnalysis(payload);
+  } catch (error) {
+    document.getElementById("statusBadge").textContent = "Review failed";
+    document.getElementById("statusBadge").classList.remove("complete");
+    document.getElementById("scoreContent").hidden = true;
+    document.getElementById("emptyResult").hidden = false;
+    showToast(error.message || "The AI review failed. Please try again.");
+  } finally {
+    checkButton.querySelector("span").textContent = "AI review my output";
     updateCheckState();
-  }, 650);
+  }
 });
 
 document.querySelectorAll(".nav-item").forEach(button => {
@@ -423,7 +478,7 @@ rubricForm.addEventListener("submit", event => {
     points: Number(row.querySelector(".rubric-points").value)
   }));
   if (!validRubric(nextRubric)) {
-    rubricError.textContent = "Add 1–8 named criteria, each with a maximum of 1–100 points.";
+    rubricError.textContent = "Add 1–8 uniquely named criteria, each with a maximum of 1–100 points.";
     rubricError.hidden = false;
     return;
   }
