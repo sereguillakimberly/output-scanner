@@ -75,7 +75,7 @@
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg>
               </span>
               <strong>Drop your image here</strong>
-              <p>or <button type="button" id="browseButton">browse files</button></p>
+              <p>or <button type="button" id="browseButton">browse files</button> · <button type="button" id="cameraButton">use camera</button></p>
               <small>PNG, JPG or WEBP · up to 10 MB</small>
             </div>
             <div class="preview-wrap" id="previewWrap" hidden>
@@ -211,6 +211,21 @@
       <li><strong>Choose the output type.</strong> This helps apply the right rubric.</li>
       <li><strong>Review the score.</strong> Check clarity, relevance, readability, and visual impact.</li>
     </ol>
+  </dialog>
+
+  <dialog id="cameraDialog" class="camera-dialog">
+    <button class="dialog-close" id="cameraDialogClose" type="button" aria-label="Close camera">&times;</button>
+    <h2>Capture your output</h2>
+    <p class="camera-status" id="cameraStatus" role="status">Requesting camera access...</p>
+    <video id="cameraVideo" autoplay playsinline muted></video>
+    <canvas id="cameraCanvas" hidden></canvas>
+    <div class="camera-actions">
+      <button class="cancel-button" id="cameraCancelButton" type="button">Cancel</button>
+      <button class="capture-button" id="captureButton" type="button" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3l1.5-2h7L17 7h3a2 2 0 0 1 2 2v9H2V9a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="3"/></svg>
+        Capture
+      </button>
+    </div>
   </dialog>
 
   <dialog id="rubricDialog" class="rubric-dialog">

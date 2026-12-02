@@ -15,6 +15,14 @@ const rubricDialog = document.getElementById("rubricDialog");
 const rubricRows = document.getElementById("rubricRows");
 const rubricForm = document.getElementById("rubricForm");
 const rubricError = document.getElementById("rubricError");
+const cameraDialog = document.getElementById("cameraDialog");
+const cameraVideo = document.getElementById("cameraVideo");
+const cameraCanvas = document.getElementById("cameraCanvas");
+const cameraStatus = document.getElementById("cameraStatus");
+const cameraButton = document.getElementById("cameraButton");
+const captureButton = document.getElementById("captureButton");
+
+let cameraStream = null;
 
 const defaultRubric = [
   { name: "Clarity", points: 25 },
@@ -140,6 +148,69 @@ browseButton.addEventListener("click", () => fileInput.click());
 replaceButton.addEventListener("click", () => fileInput.click());
 fileInput.addEventListener("change", () => handleFile(fileInput.files[0]));
 
+function stopCamera() {
+  if (cameraStream) {
+    cameraStream.getTracks().forEach(track => track.stop());
+    cameraStream = null;
+  }
+  cameraVideo.srcObject = null;
+  captureButton.disabled = true;
+}
+
+async function openCamera() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    showToast("Camera access is not supported by this browser.");
+    return;
+  }
+  cameraStatus.textContent = "Requesting camera access...";
+  captureButton.disabled = true;
+  cameraDialog.showModal();
+
+  try {
+    cameraStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+      audio: false
+    });
+    cameraVideo.srcObject = cameraStream;
+    await cameraVideo.play();
+    cameraStatus.textContent = "Position the output in the frame.";
+    captureButton.disabled = false;
+  } catch (error) {
+    const denied = error.name === "NotAllowedError" || error.name === "SecurityError";
+    cameraStatus.textContent = denied
+      ? "Camera permission was denied. Allow camera access in browser settings."
+      : "Could not start the camera. Check that it is available and not in use.";
+  }
+}
+
+function closeCamera() {
+  stopCamera();
+  cameraDialog.close();
+}
+
+cameraButton.addEventListener("click", openCamera);
+captureButton.addEventListener("click", () => {
+  if (!cameraVideo.videoWidth || !cameraVideo.videoHeight) return;
+  cameraCanvas.width = cameraVideo.videoWidth;
+  cameraCanvas.height = cameraVideo.videoHeight;
+  const context = cameraCanvas.getContext("2d");
+  context.drawImage(cameraVideo, 0, 0, cameraCanvas.width, cameraCanvas.height);
+  cameraCanvas.toBlob(blob => {
+    if (!blob) {
+      showToast("Could not capture the image. Please try again.");
+      return;
+    }
+    handleFile(new File([blob], `camera-capture-${Date.now()}.jpg`, { type: "image/jpeg" }));
+    closeCamera();
+  }, "image/jpeg", 0.92);
+});
+document.getElementById("cameraDialogClose").addEventListener("click", closeCamera);
+document.getElementById("cameraCancelButton").addEventListener("click", closeCamera);
+cameraDialog.addEventListener("cancel", event => {
+  event.preventDefault();
+  closeCamera();
+});
+
 ["dragenter", "dragover"].forEach(name => {
   dropZone.addEventListener(name, event => {
     event.preventEvent?.();
@@ -161,6 +232,7 @@ textInput.addEventListener("input", () => {
 });
 
 clearButton.addEventListener("click", () => {
+  stopCamera();
   fileInput.value = "";
   previewImage.removeAttribute("src");
   previewWrap.hidden = true;
