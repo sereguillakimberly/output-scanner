@@ -2,6 +2,7 @@ const MAX_REQUEST_BYTES = 3800000;
 const MAX_IMAGE_DATA_URL_LENGTH = 3400000;
 const MAX_DESCRIPTION_LENGTH = 500;
 const MAX_ESSAY_LENGTH = 10000;
+const MAX_ESSAY_QUESTION_LENGTH = 1000;
 const REQUESTS_PER_MINUTE = 5;
 const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 const rateLimit = new Map();
@@ -114,6 +115,10 @@ function validRequest(body) {
   const maxDescriptionLength = body.category === "Essay" ? MAX_ESSAY_LENGTH : MAX_DESCRIPTION_LENGTH;
   if (body.description.length > maxDescriptionLength) return false;
   if (body.category === "Essay" && (!body.description.trim() || !body.theme.trim())) return false;
+  if (body.essayQuestion !== undefined &&
+      (typeof body.essayQuestion !== "string" ||
+       body.essayQuestion.length > MAX_ESSAY_QUESTION_LENGTH ||
+       (body.category !== "Essay" && body.essayQuestion.trim()))) return false;
   if (!Array.isArray(body.rubric) || body.rubric.length < 1 || body.rubric.length > 8) return false;
   const rubricNames = body.rubric.map(item =>
     item && typeof item.name === "string" ? item.name.trim().toLowerCase() : ""
@@ -191,7 +196,7 @@ function buildPrompt(body) {
   const categoryInstructions = {
     Essay: [
       "Essay mode: assess the student's writing for grammar, spelling, punctuation, sentence structure, transitions, paragraph organization, clarity, and coherence.",
-      "Judge how well the essay addresses the teacher's class theme. Use the submitted theme as the reference; do not assume an unstated assignment requirement.",
+      "When the teacher supplies an essay question or assignment prompt, assess whether the essay answers it. Assess class-theme relevance separately using the submitted theme. Do not invent requirements or infer a missing question.",
       "Write a concise overall writing assessment in writingFeedback. In writingCorrections, give up to six high-impact examples with an exact short quote in original, a corrected version in suggestion, and a brief reason in explanation.",
       "Preserve the student's intended meaning and voice. Do not invent errors or rewrite the whole essay; return an empty writingCorrections array if no clear corrections are needed.",
       "Set colorAssessment to 'Not applicable to essay text.' and return an empty palette."
@@ -215,12 +220,15 @@ function buildPrompt(body) {
   return [
     `Output type: ${body.category}`,
     `Teacher's class theme: ${body.theme || "(not provided)"}`,
+    ...(isEssay
+      ? [`Teacher's essay question or assignment prompt: ${(body.essayQuestion || "").trim() || "(not provided)"}`]
+      : []),
     `${isEssay ? "Student essay text" : "Creator's description or text"}: ${body.description || "(not provided)"}`,
     "",
     "Score each rubric criterion from 0 to 100 based on evidence in the submitted work. Criterion point values are weights for the final total, not a reason to change an individual score.",
     "Do not use 50 as a neutral, average, or default score. Calibrate each score to how well the work meets the criterion: 90-100 is exceptional with clear evidence; 80-89 is strong with minor refinements needed; 70-79 meets the core expectation but has noticeable room to improve; 60-69 partially meets it with significant gaps; below 60 means major parts are missing or ineffective.",
     "Reserve scores below 60 for substantial, evidence-based shortcomings. If the work meets the core expectation, score it above 60; do not lower scores just to sound critical. Do not apply a forced minimum when a criterion is genuinely unmet, and explain the evidence for any low score.",
-    "Review the submitted work before scoring. Score each criterion independently and base it only on evidence in the student's work, the teacher's theme, and the criterion name.",
+    "Review the submitted work before scoring. Score each criterion independently and base it only on evidence in the student's work, any supplied essay question, the teacher's theme, and the criterion name.",
     "Each criterion feedback note must cite one specific visible feature or short text example and explain how it supports the score. If text is too small or unclear to read, state that uncertainty; never guess or invent wording.",
     "Respect the teacher's theme when scoring relevance.",
     ...(isEssay ? [] : ["For image-only submissions, assess the image directly."]),

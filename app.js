@@ -13,6 +13,8 @@ const defaultAiDisclosure = aiDisclosure.textContent;
 const themeInput = document.getElementById("themeInput");
 const themeHelp = document.getElementById("themeHelp");
 const uploadCard = document.querySelector(".upload-card");
+const categoryCard = document.querySelector(".category-card");
+const essayQuestionInput = document.getElementById("essayQuestionInput");
 const essayScanInput = document.getElementById("essayScanInput");
 const essayCameraScanButton = document.getElementById("essayCameraScanButton");
 const essayPhotoScanButton = document.getElementById("essayPhotoScanButton");
@@ -51,13 +53,15 @@ const defaultRubric = [
   { name: "Visual impact", points: 25 }
 ];
 const essayDefaultRubric = [
-  { name: "Grammar & mechanics", points: 30 },
-  { name: "Sentence organization", points: 25 },
-  { name: "Theme relevance", points: 25 },
-  { name: "Clarity & coherence", points: 20 }
+  { name: "Grammar & mechanics", points: 25 },
+  { name: "Sentence organization", points: 20 },
+  { name: "Question response", points: 20 },
+  { name: "Theme relevance", points: 20 },
+  { name: "Clarity & coherence", points: 15 }
 ];
 const MAX_DESCRIPTION_LENGTH = 500;
 const MAX_ESSAY_LENGTH = 10000;
+const MAX_ESSAY_QUESTION_LENGTH = 1000;
 
 let selectedCategory = "Infographic";
 let hasImage = false;
@@ -78,7 +82,7 @@ function updateCheckState() {
     ? Boolean(textInput.value.trim())
     : hasImage || Boolean(textInput.value.trim());
   checkButton.disabled = !hasValidInput || textInput.value.length > descriptionLimit ||
-    (isEssay && !themeInput.value.trim());
+    (isEssay && (!themeInput.value.trim() || essayQuestionInput.value.length > MAX_ESSAY_QUESTION_LENGTH));
 }
 
 function updateCategoryControls() {
@@ -91,11 +95,12 @@ function updateCategoryControls() {
     ? "Paste the full essay here (up to 10,000 characters)..."
     : "Type or paste the text you want to check...";
   uploadCard.classList.toggle("essay-mode", isEssay);
+  categoryCard.classList.toggle("essay-mode", isEssay);
   themeHelp.textContent = isEssay
     ? "A class theme is required to assess essay relevance."
     : "Saved in this browser and included in the AI review when set.";
   aiDisclosure.textContent = isEssay
-    ? "Essay text, class theme, and rubric are sent to Google's Gemini API for review. Scanned page images are sent for text extraction. Voice audio may be processed by your browser's speech service; only recognized text is sent to Gemini for review. On Google's free tier, submitted content may be used to improve Google's products. Avoid sensitive or confidential work."
+    ? "Essay text, any essay question, class theme, and essay rubric are sent to Google's Gemini API for review. Scanned page images are sent for text extraction. Voice audio may be processed by your browser's speech service; only recognized text is sent to Gemini for review. On Google's free tier, submitted content may be used to improve Google's products. Avoid sensitive or confidential work."
     : defaultAiDisclosure;
   updateCheckState();
 }
@@ -109,11 +114,14 @@ function validRubric(value) {
     );
 }
 
+function rubricStorageKey(category) {
+  return category === "Essay" ? "canvascheck-essay-rubric" : "canvascheck-rubric";
+}
+
 function loadRubric(category) {
   const fallbackRubric = category === "Essay" ? essayDefaultRubric : defaultRubric;
-  const storageKey = category === "Essay" ? "canvascheck-essay-rubric" : "canvascheck-rubric";
   try {
-    const saved = localStorage.getItem(storageKey);
+    const saved = localStorage.getItem(rubricStorageKey(category));
     if (!saved) return fallbackRubric.map(item => ({ ...item }));
     const parsed = JSON.parse(saved);
     if (validRubric(parsed)) return parsed;
@@ -147,8 +155,9 @@ function saveTheme(showConfirmation = true) {
 
 function updateRubricSummary() {
   const total = rubric.reduce((sum, item) => sum + item.points, 0);
+  const rubricType = selectedCategory === "Essay" ? "Essay" : "Visual";
   document.getElementById("rubricSummary").textContent =
-    `${rubric.length} criteria · ${total} total points`;
+    `${rubricType} rubric · ${rubric.length} criteria · ${total} total points`;
 }
 
 function updateEditorTotal() {
@@ -194,6 +203,12 @@ function addRubricRow(item = { name: "", points: 10 }) {
 }
 
 function openRubricEditor() {
+  const isEssay = selectedCategory === "Essay";
+  document.getElementById("rubricDialogTitle").textContent =
+    isEssay ? "Edit essay scoring rubric" : "Edit visual scoring rubric";
+  document.getElementById("rubricDialogDescription").textContent = isEssay
+    ? "Set the essay criteria and maximum points. This rubric is saved separately from the visual and drawing rubric."
+    : "Set the visual criteria and maximum points. This rubric is saved separately from the essay rubric.";
   rubricRows.replaceChildren();
   rubric.forEach(item => addRubricRow(item));
   rubricError.hidden = true;
@@ -350,6 +365,7 @@ essayScanInput.addEventListener("change", () => {
 essayVoiceInputButton.addEventListener("click", toggleVoiceInput);
 
 themeInput.addEventListener("input", updateCheckState);
+essayQuestionInput.addEventListener("input", updateCheckState);
 saveThemeButton.addEventListener("click", () => saveTheme());
 
 clearButton.addEventListener("click", () => {
@@ -770,6 +786,7 @@ checkButton.addEventListener("click", async () => {
         image,
         description: textInput.value.trim(),
         theme: themeInput.value.trim(),
+        essayQuestion: selectedCategory === "Essay" ? essayQuestionInput.value.trim() : undefined,
         category: selectedCategory,
         rubric
       })
@@ -834,10 +851,7 @@ rubricForm.addEventListener("submit", event => {
   }
 
   try {
-    const storageKey = selectedCategory === "Essay"
-      ? "canvascheck-essay-rubric"
-      : "canvascheck-rubric";
-    localStorage.setItem(storageKey, JSON.stringify(nextRubric));
+    localStorage.setItem(rubricStorageKey(selectedCategory), JSON.stringify(nextRubric));
   } catch (error) {
     rubricError.textContent = "Could not save this rubric in your browser. Check your storage settings and try again.";
     rubricError.hidden = false;
@@ -852,7 +866,7 @@ rubricForm.addEventListener("submit", event => {
   document.getElementById("scoreContent").hidden = true;
   document.getElementById("statusBadge").textContent = "Waiting";
   document.getElementById("statusBadge").classList.remove("complete");
-  showToast("Rubric saved. Check again to apply it.");
+  showToast(`${selectedCategory} rubric saved. Check again to apply it.`);
 });
 document.getElementById("rubricDialogClose").addEventListener("click", () => rubricDialog.close());
 document.getElementById("rubricCancelButton").addEventListener("click", () => rubricDialog.close());

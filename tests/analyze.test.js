@@ -231,6 +231,7 @@ test("checks essay grammar, organization, and theme with specific corrections", 
   body.image = "data:image/jpeg;base64,ZmFrZQ==";
   body.description = ("Solar energy helps communities. Solar panels is useful. ").repeat(12);
   body.theme = "Renewable energy";
+  body.essayQuestion = "How can solar energy help communities?";
   body.rubric = [
     { name: "Grammar & mechanics", points: 30 },
     { name: "Sentence organization", points: 25 },
@@ -246,8 +247,18 @@ test("checks essay grammar, organization, and theme with specific corrections", 
   const prompt = upstreamBody.contents[0].parts[0].text;
   assert.match(prompt, /grammar, spelling, punctuation, sentence structure/i);
   assert.match(prompt, /teacher's class theme/i);
+  assert.match(prompt, /Teacher's essay question or assignment prompt: How can solar energy help communities\?/i);
+  assert.match(prompt, /assess whether the essay answers it/i);
   assert.match(prompt, /writingCorrections/i);
   assert.match(prompt, /each criterion feedback note must cite one specific visible feature or short text example/i);
+
+  delete body.essayQuestion;
+  const withoutQuestion = await request({ body });
+  assert.equal(withoutQuestion.statusCode, 200);
+  assert.match(
+    upstreamBody.contents[0].parts[0].text,
+    /Teacher's essay question or assignment prompt: \(not provided\)/i
+  );
 });
 
 test("requires essay text and a class theme for essay reviews", async () => {
@@ -267,6 +278,11 @@ test("requires essay text and a class theme for essay reviews", async () => {
   body.description = "x".repeat(10001);
   const tooLong = await request({ body });
   assert.equal(tooLong.statusCode, 400);
+
+  body.description = "A valid essay about renewable energy.";
+  body.essayQuestion = "x".repeat(1001);
+  const questionTooLong = await request({ body });
+  assert.equal(questionTooLong.statusCode, 400);
 });
 
 test("transcribes scanned page images without applying the essay review schema", async t => {
