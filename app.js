@@ -6,6 +6,8 @@ const uploadEmpty = document.getElementById("uploadEmpty");
 const previewWrap = document.getElementById("previewWrap");
 const previewImage = document.getElementById("previewImage");
 const textInput = document.getElementById("textInput");
+const themeInput = document.getElementById("themeInput");
+const saveThemeButton = document.getElementById("saveThemeButton");
 const charCount = document.getElementById("charCount");
 const clearButton = document.getElementById("clearButton");
 const checkButton = document.getElementById("checkButton");
@@ -34,6 +36,7 @@ const defaultRubric = [
 let selectedCategory = "Infographic";
 let hasImage = false;
 let rubric = loadRubric();
+themeInput.value = loadTheme();
 
 function showToast(message) {
   toast.textContent = message;
@@ -65,6 +68,45 @@ function loadRubric() {
     showToast("Could not load the saved rubric. The default rubric is loaded.");
   }
   return defaultRubric.map(item => ({ ...item }));
+}
+
+function loadTheme() {
+  try {
+    return localStorage.getItem("canvascheck-theme") || "";
+  } catch (error) {
+    showToast("Could not load the saved theme from this browser.");
+    return "";
+  }
+}
+
+function saveTheme(showConfirmation = true) {
+  const theme = themeInput.value.trim();
+  try {
+    localStorage.setItem("canvascheck-theme", theme);
+    if (showConfirmation) showToast(theme ? "Class theme saved in this browser." : "Class theme cleared.");
+    return true;
+  } catch (error) {
+    showToast("Could not save the theme. It will apply to this check only.");
+    return false;
+  }
+}
+
+const themeStopWords = new Set([
+  "a", "an", "and", "are", "as", "at", "be", "by", "for", "from", "in", "into",
+  "is", "it", "of", "on", "or", "our", "the", "their", "to", "with", "your"
+]);
+
+function themeMatch(theme, description) {
+  const terms = [...new Set(
+    theme.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().match(/[a-z0-9]+/g) || []
+  )].filter(term => !themeStopWords.has(term));
+  if (!terms.length) return null;
+
+  const descriptionTerms = new Set(
+    description.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().match(/[a-z0-9]+/g) || []
+  );
+  const matched = terms.filter(term => descriptionTerms.has(term)).length;
+  return { score: Math.round(30 + 70 * matched / terms.length), matched, total: terms.length };
 }
 
 function updateRubricSummary() {
@@ -231,6 +273,8 @@ textInput.addEventListener("input", () => {
   updateCheckState();
 });
 
+saveThemeButton.addEventListener("click", () => saveTheme());
+
 clearButton.addEventListener("click", () => {
   stopCamera();
   fileInput.value = "";
@@ -266,6 +310,8 @@ function seedForCategory(category) {
 }
 
 checkButton.addEventListener("click", () => {
+  const theme = themeInput.value.trim();
+  saveTheme(false);
   checkButton.disabled = true;
   checkButton.querySelector("span").textContent = "Checking...";
   setTimeout(() => {
@@ -273,9 +319,11 @@ checkButton.addEventListener("click", () => {
     const fileNameSeed = hasImage ? previewImage.src.length % 9 : 0;
     const textBonus = text.length >= 20 ? Math.min(6, Math.floor(text.length / 35)) : text.length ? 2 : 0;
     const baseScores = seedForCategory(selectedCategory);
-    const criterionScores = rubric.map((criterion, i) =>
-      Math.min(100, baseScores[i % baseScores.length] + textBonus - (i === 2 ? fileNameSeed : 0))
-    );
+    const match = theme && text ? themeMatch(theme, text) : null;
+    const criterionScores = rubric.map((criterion, i) => {
+      if (match && /relevan|theme/i.test(criterion.name)) return match.score;
+      return Math.min(100, baseScores[i % baseScores.length] + textBonus - (i === 2 ? fileNameSeed : 0));
+    });
     const totalPoints = rubric.reduce((sum, criterion) => sum + criterion.points, 0);
     const earnedPoints = rubric.reduce(
       (sum, criterion, i) => sum + criterion.points * criterionScores[i] / 100, 0
@@ -293,8 +341,20 @@ checkButton.addEventListener("click", () => {
 
     const title = overall >= 90 ? "Excellent work" : overall >= 80 ? "Strong output" : "Needs refinement";
     document.getElementById("scoreTitle").textContent = title;
-    document.getElementById("scoreSummary").textContent =
-      overall >= 80 ? "Clear message and polished presentation." : "A few improvements can strengthen the result.";
+    const scoreSummary = document.getElementById("scoreSummary");
+    if (!theme) {
+      scoreSummary.textContent =
+        overall >= 80 ? "Clear message and polished presentation." : "A few improvements can strengthen the result.";
+    } else if (!text) {
+      scoreSummary.textContent = "Theme match not assessed; add a text description to compare against the class theme.";
+    } else if (match) {
+      const hasThemeCriterion = rubric.some(criterion => /relevan|theme/i.test(criterion.name));
+      scoreSummary.textContent = hasThemeCriterion
+        ? `Theme match: ${match.matched} of ${match.total} key terms found in the description.`
+        : `Theme match: ${match.matched} of ${match.total} key terms. Add a Relevance or Theme rubric criterion to include it in the score.`;
+    } else {
+      scoreSummary.textContent = "The theme has no matchable keywords. Add a text description and a Relevance or Theme criterion.";
+    }
 
     const criteriaList = document.getElementById("criteriaList");
     criteriaList.replaceChildren();
