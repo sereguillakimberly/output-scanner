@@ -21,3 +21,5 @@ Gemini free-tier quotas and model availability are subject to Google's limits an
 On request, the browser resizes an uploaded image and sends it, the optional description and class theme, and the rubric to Google's Gemini API through the server-side endpoint. The API key is never sent to the browser. On Google's free tier, submitted content may be used to improve Google's products; do not submit confidential work unless your organization's policies permit this processing. See [Gemini API pricing and tier terms](https://ai.google.dev/gemini-api/docs/pricing).
 
 The AI reviews composition, hierarchy, spacing, readability, theme fit, and visible colors. Its scores and suggestions are estimates and may be mistaken; they should support, not replace, a teacher's judgment.
+
+Scores use evidence-based achievement bands rather than treating 50 as a neutral default. Scores below 60 are reserved for substantial gaps against a criterion; there is no forced minimum when work genuinely misses the requirement.

@@ -148,6 +148,8 @@ function buildPrompt(body) {
     `Creator's description or text: ${body.description || "(not provided)"}`,
     "",
     "Score each rubric criterion from 0 to 100 based on visible evidence in the image and the provided description. Criterion point values are weights for the final total, not a reason to change an individual score.",
+    "Do not use 50 as a neutral, average, or default score. Calibrate each score to how well the work meets the criterion: 90-100 is exceptional with clear evidence; 80-89 is strong with minor refinements needed; 70-79 meets the core expectation but has noticeable room to improve; 60-69 partially meets it with significant gaps; below 60 means major parts are missing or ineffective.",
+    "Reserve scores below 60 for substantial, evidence-based shortcomings. If the work meets the core expectation, score it above 60; do not lower scores just to sound critical. Do not apply a forced minimum when a criterion is genuinely unmet, and explain the evidence for any low score.",
     "Respect the teacher's theme when scoring relevance. For image-only submissions, assess the image directly.",
     "Evaluate the overall design, visual hierarchy, spacing, alignment, balance, readability, and category fit.",
     "Evaluate color combinations using the actual visible palette, contrast, saturation, and legibility; do not assume that a popular palette is automatically good.",
@@ -226,7 +228,7 @@ module.exports = async function handler(req, res) {
         body: JSON.stringify({
           systemInstruction: {
             parts: [{
-              text: "You are a careful visual-design reviewer for student creative work. Follow the supplied rubric and return only the required structured review."
+              text: "You are a careful, supportive visual-design reviewer for student creative work. Follow the supplied rubric and evidence-based score bands, do not default to 50, and do not impose an artificial minimum score. Return only the required structured review."
             }]
           },
           contents: [{ role: "user", parts: inputParts }],

@@ -129,6 +129,11 @@ test("sends image-aware Gemini requests and returns validated model scores", asy
   assert.equal(upstreamBody.generationConfig.responseMimeType, "application/json");
   assert.equal(upstreamBody.contents[0].parts[0].inlineData.mimeType, "image/jpeg");
   assert.equal(upstreamBody.contents[0].parts[0].inlineData.data, "ZmFrZQ==");
+  assert.match(upstreamBody.systemInstruction.parts[0].text, /do not default to 50/i);
+  assert.match(upstreamBody.systemInstruction.parts[0].text, /do not impose an artificial minimum score/i);
+  const prompt = upstreamBody.contents[0].parts[1].text;
+  assert.match(prompt, /Do not use 50 as a neutral, average, or default score/i);
+  assert.match(prompt, /Reserve scores below 60 for substantial, evidence-based shortcomings/i);
 });
 
 test("reports provider quota errors as actionable rate limits", async t => {
