@@ -66,7 +66,11 @@
       <article class="card auth-card">
         <div id="signInPanel">
           <h2>Teacher sign in</h2>
-          <p>Sign in with your email. The application owner must approve access before you can use the scanner.</p>
+          <p>Sign in with Google or use your email. The application owner must approve access before you can use the scanner.</p>
+          <button class="check-button auth-google-button" id="googleSignInButton" type="button" disabled>
+            Continue with Google
+          </button>
+          <p class="auth-divider">Or sign in with email</p>
           <form id="signInForm">
             <label for="signInEmail">Email address</label>
             <input id="signInEmail" type="email" autocomplete="email" required placeholder="teacher@school.edu">

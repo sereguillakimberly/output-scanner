@@ -786,6 +786,8 @@ body.dark .copyright-logo { border-color: #315b59; color: #79cfc7; }
   background: var(--paper);
 }
 .auth-card input:focus { outline: 2px solid var(--teal-pale); border-color: var(--teal); }
+.auth-google-button { width: 100%; margin: 0 0 12px; }
+.auth-divider { color: var(--muted); font-size: 12px; margin: 0 0 12px; text-align: center; }
 .auth-submit-button { align-self: flex-start; margin-top: 8px; padding: 0 18px; }
 .auth-status { color: var(--muted); font-size: 13px; line-height: 1.5; margin: 18px 0 0; }
 .account-strip { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; }

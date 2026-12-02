@@ -9,7 +9,7 @@ GitHub Pages only serves static files and cannot run the protected APIs. Deploy 
 1. Import `sereguillakimberly/output-scanner` in Vercel.
 2. Create a Gemini API key in [Google AI Studio](https://aistudio.google.com/apikey).
 3. Create a Supabase project and run [`supabase/teacher_access_requests.sql`](./supabase/teacher_access_requests.sql) in its SQL Editor.
-4. In Supabase **Authentication > URL Configuration**, set the Vercel site URL and add the Vercel URL (and any production custom domain) to the allowed redirect URLs. Configure email delivery/SMTP so teachers can receive magic links.
+4. In Supabase **Authentication > URL Configuration**, set the Vercel site URL and add the Vercel URL (and any production custom domain) to the allowed redirect URLs. Configure email delivery/SMTP if teachers will sign in by magic link.
 5. In the Vercel project's **Settings > Environment Variables**, add:
    - `GEMINI_API_KEY` with the Google AI Studio key.
    - `SUPABASE_URL` with the Supabase project URL.
@@ -21,7 +21,9 @@ GitHub Pages only serves static files and cannot run the protected APIs. Deploy 
 
 The teacher sign-in and approval APIs are same-origin; GitHub Pages cannot host the protected application. Keep `SUPABASE_SERVICE_ROLE_KEY` out of client code and do not share it. The owner must sign in with the exact email configured in `OWNER_EMAIL`; that account is exempt from the approval queue.
 
-Teachers sign in with email magic links. Their first sign-in creates a pending access request; the owner can approve or deny it from the in-app **Teacher access** panel. Approved teachers can be revoked there. A denied or revoked teacher can submit a new request. The API checks approval on every AI review, not only in the browser.
+To enable Google sign-in, create an OAuth 2.0 Web application client in Google Cloud. Add `https://<project-ref>.supabase.co/auth/v1/callback` as an authorized redirect URI, then enable Google under Supabase **Authentication > Providers** and enter the client ID and secret there. Keep the client secret out of the repository and client code.
+
+Teachers can sign in with Google or email magic links. Their first sign-in creates a pending access request; the owner can approve or deny it from the in-app **Teacher access** panel. Approved teachers can be revoked there. A denied or revoked teacher can submit a new request. The API checks approval on every AI review, not only in the browser.
 
 Gemini free-tier quotas and model availability are subject to Google's limits and terms. The endpoint accepts at most five requests per minute per IP per warm server instance; that in-memory limit is best-effort, not a substitute for provider limits or platform-level abuse protection.
 

@@ -417,6 +417,7 @@ const accessRequestPanel = document.getElementById("accessRequestPanel");
 const signInForm = document.getElementById("signInForm");
 const signInEmail = document.getElementById("signInEmail");
 const sendSignInLinkButton = document.getElementById("sendSignInLinkButton");
+const googleSignInButton = document.getElementById("googleSignInButton");
 const requestAccessButton = document.getElementById("requestAccessButton");
 const accessRequestTitle = document.getElementById("accessRequestTitle");
 const accessRequestMessage = document.getElementById("accessRequestMessage");
@@ -631,6 +632,22 @@ signInForm.addEventListener("submit", async event => {
   }
 });
 
+googleSignInButton.addEventListener("click", async () => {
+  if (!authClient) return;
+  googleSignInButton.disabled = true;
+  authStatus.textContent = "Redirecting to Google...";
+  try {
+    const { error } = await authClient.auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: window.location.origin }
+    });
+    if (error) throw error;
+  } catch (error) {
+    authStatus.textContent = error.message || "Could not sign in with Google. Please try again.";
+    googleSignInButton.disabled = false;
+  }
+});
+
 requestAccessButton.addEventListener("click", async () => {
   requestAccessButton.disabled = true;
   try {
@@ -702,6 +719,7 @@ async function initializeTeacherAccess() {
     const { data, error } = await authClient.auth.getSession();
     if (error) throw error;
     sendSignInLinkButton.disabled = false;
+    googleSignInButton.disabled = false;
     await renderAuthState(data.session);
   } catch (error) {
     authGate.hidden = false;
