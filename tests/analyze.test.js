@@ -127,13 +127,64 @@ test("sends image-aware Gemini requests and returns validated model scores", asy
   assert.equal(response.statusCode, 200);
   assert.equal(response.body.scores[0].score, 82);
   assert.equal(upstreamBody.generationConfig.responseMimeType, "application/json");
+  assert.equal(upstreamBody.generationConfig.temperature, 0.2);
   assert.equal(upstreamBody.contents[0].parts[0].inlineData.mimeType, "image/jpeg");
   assert.equal(upstreamBody.contents[0].parts[0].inlineData.data, "ZmFrZQ==");
+  assert.match(upstreamBody.systemInstruction.parts[0].text, /never guess unclear text or details/i);
   assert.match(upstreamBody.systemInstruction.parts[0].text, /do not default to 50/i);
   assert.match(upstreamBody.systemInstruction.parts[0].text, /do not impose an artificial minimum score/i);
   const prompt = upstreamBody.contents[0].parts[1].text;
   assert.match(prompt, /Do not use 50 as a neutral, average, or default score/i);
   assert.match(prompt, /Reserve scores below 60 for substantial, evidence-based shortcomings/i);
+  assert.match(prompt, /score each criterion independently/i);
+  assert.match(prompt, /cite one specific visible feature or short text example/i);
+  assert.match(prompt, /For a poster, assess message hierarchy/i);
+});
+
+test("uses distinct evaluation guidance for every visual output type", async t => {
+  const previousKey = process.env.GEMINI_API_KEY;
+  const previousFetch = global.fetch;
+  process.env.GEMINI_API_KEY = "test-only";
+  t.after(() => {
+    if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previousKey;
+    global.fetch = previousFetch;
+  });
+
+  const cases = [
+    ["Infographic", /visible charts are internally consistent/i],
+    ["Slogan", /do not require paragraphs or visual elements/i],
+    ["Drawing", /do not equate realism or polish with quality/i],
+    ["Poster", /do not invent requirements/i]
+  ];
+  let prompt = "";
+  global.fetch = async (url, options) => {
+    const requestBody = JSON.parse(options.body);
+    prompt = requestBody.contents[0].parts[0].text;
+    const review = {
+      overallFeedback: "The work addresses the supplied theme.",
+      scores: [{ criterion: "Criterion", score: 80, feedback: "Visible details support the criterion." }],
+      colorAssessment: "No image was supplied.",
+      palette: [],
+      improvements: ["Clarify one supporting detail."]
+    };
+    return {
+      ok: true,
+      json: async () => ({
+        candidates: [{ content: { parts: [{ text: JSON.stringify(review) }] } }]
+      })
+    };
+  };
+
+  for (const [category, guidance] of cases) {
+    const body = validBody();
+    body.category = category;
+    body.image = null;
+    body.rubric = [{ name: "Criterion", points: 100 }];
+    const response = await request({ body });
+    assert.equal(response.statusCode, 200);
+    assert.match(prompt, guidance);
+  }
 });
 
 test("checks essay grammar, organization, and theme with specific corrections", async t => {
@@ -196,6 +247,7 @@ test("checks essay grammar, organization, and theme with specific corrections", 
   assert.match(prompt, /grammar, spelling, punctuation, sentence structure/i);
   assert.match(prompt, /teacher's class theme/i);
   assert.match(prompt, /writingCorrections/i);
+  assert.match(prompt, /each criterion feedback note must cite one specific visible feature or short text example/i);
 });
 
 test("requires essay text and a class theme for essay reviews", async () => {

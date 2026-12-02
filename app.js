@@ -355,7 +355,7 @@ function createAnalysisImage() {
   if (!hasImage) return Promise.resolve(null);
 
   return previewImage.decode().then(async () => {
-    const scale = Math.min(1, 1600 / Math.max(previewImage.naturalWidth, previewImage.naturalHeight));
+    const scale = Math.min(1, 2048 / Math.max(previewImage.naturalWidth, previewImage.naturalHeight));
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(previewImage.naturalWidth * scale));
     canvas.height = Math.max(1, Math.round(previewImage.naturalHeight * scale));

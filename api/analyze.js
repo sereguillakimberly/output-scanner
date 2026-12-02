@@ -174,18 +174,30 @@ function validateReview(review, rubric, hasImage, category) {
 function buildPrompt(body) {
   const rubric = body.rubric.map(item => `${item.name} (maximum ${item.points} points)`).join("\n");
   const isEssay = body.category === "Essay";
-  const categoryInstructions = isEssay
-    ? [
+  const categoryInstructions = {
+    Essay: [
       "Essay mode: assess the student's writing for grammar, spelling, punctuation, sentence structure, transitions, paragraph organization, clarity, and coherence.",
       "Judge how well the essay addresses the teacher's class theme. Use the submitted theme as the reference; do not assume an unstated assignment requirement.",
       "Write a concise overall writing assessment in writingFeedback. In writingCorrections, give up to six high-impact examples with an exact short quote in original, a corrected version in suggestion, and a brief reason in explanation.",
       "Preserve the student's intended meaning and voice. Do not invent errors or rewrite the whole essay; return an empty writingCorrections array if no clear corrections are needed.",
       "Set colorAssessment to 'Not applicable to essay text.' and return an empty palette."
+    ],
+    Infographic: [
+      "For an infographic, assess hierarchy from headline to supporting details, logical grouping, labels and legends, text legibility, and whether visible charts are internally consistent.",
+      "Only judge data values or claims that are legible; do not assume external factual accuracy or guess small text."
+    ],
+    Slogan: [
+      "For a slogan, assess clarity, concision, distinctiveness, rhythm, and theme fit; do not require paragraphs or visual elements."
+    ],
+    Drawing: [
+      "For a drawing, assess composition, balance, use of space, visible craft, color choices, and how clearly the visual communicates the theme.",
+      "Consider the medium and style; do not equate realism or polish with quality."
+    ],
+    Poster: [
+      "For a poster, assess message hierarchy, readability at a practical viewing size, contrast, spacing, and theme fit.",
+      "Judge a call to action only when the assignment or visible content calls for one; do not invent requirements."
     ]
-    : [
-      "Evaluate overall design, visual hierarchy, spacing, alignment, balance, readability, and category fit.",
-      "Evaluate color combinations using the actual visible palette, contrast, saturation, and legibility; do not assume that a popular palette is automatically good."
-    ];
+  }[body.category];
   return [
     `Output type: ${body.category}`,
     `Teacher's class theme: ${body.theme || "(not provided)"}`,
@@ -194,11 +206,13 @@ function buildPrompt(body) {
     "Score each rubric criterion from 0 to 100 based on evidence in the submitted work. Criterion point values are weights for the final total, not a reason to change an individual score.",
     "Do not use 50 as a neutral, average, or default score. Calibrate each score to how well the work meets the criterion: 90-100 is exceptional with clear evidence; 80-89 is strong with minor refinements needed; 70-79 meets the core expectation but has noticeable room to improve; 60-69 partially meets it with significant gaps; below 60 means major parts are missing or ineffective.",
     "Reserve scores below 60 for substantial, evidence-based shortcomings. If the work meets the core expectation, score it above 60; do not lower scores just to sound critical. Do not apply a forced minimum when a criterion is genuinely unmet, and explain the evidence for any low score.",
+    "Review the submitted work before scoring. Score each criterion independently and base it only on evidence in the student's work, the teacher's theme, and the criterion name.",
+    "Each criterion feedback note must cite one specific visible feature or short text example and explain how it supports the score. If text is too small or unclear to read, state that uncertainty; never guess or invent wording.",
     "Respect the teacher's theme when scoring relevance.",
     ...(isEssay ? [] : ["For image-only submissions, assess the image directly."]),
     ...categoryInstructions,
-    "Be specific, fair, and constructive. Do not invent details that are not supported by the submission. Scores are estimates, not objective facts.",
-    "Return exactly one score for every criterion using its exact name, with one concise evidence-based feedback note.",
+    "Be specific, fair, and constructive. Do not reuse the same generic reason across criteria or invent details that are not supported by the submission. Scores are estimates, not objective facts.",
+    "Return exactly one score for every criterion using its exact name, with one concise, evidence-based feedback note.",
     ...(isEssay ? [] : ["For an image, identify three to five representative visible colors as hex values and assess their combination."]),
     "Give one to four practical improvements.",
     ...(!isEssay && !body.image
@@ -280,12 +294,13 @@ module.exports = async function handler(req, res) {
         body: JSON.stringify({
           systemInstruction: {
             parts: [{
-              text: "You are a careful, supportive reviewer of student creative and essay work. For essays, focus on grammar, sentence organization, and theme relevance. Follow the supplied rubric and evidence-based score bands, do not default to 50, and do not impose an artificial minimum score. Return only the required structured review."
+              text: "You are a careful, supportive reviewer of student creative and essay work. Use only evidence in the submission; never guess unclear text or details. For essays, focus on grammar, sentence organization, and theme relevance. Follow the supplied rubric and evidence-based score bands, do not default to 50, and do not impose an artificial minimum score. Return only the required structured review."
             }]
           },
           contents: [{ role: "user", parts: inputParts }],
           generationConfig: {
             maxOutputTokens: body.category === "Essay" ? 2400 : 1800,
+            temperature: 0.2,
             responseMimeType: "application/json",
             responseJsonSchema: body.category === "Essay" ? essayReviewSchema : reviewSchema
           }
