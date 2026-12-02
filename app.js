@@ -194,14 +194,23 @@ async function openCamera() {
 
   try {
     cameraStream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 2560 }, height: { ideal: 1920 } },
       audio: false
     });
     cameraVideo.srcObject = cameraStream;
     await cameraVideo.play();
-    cameraStatus.textContent = "Position the output in the frame.";
+    const videoTrack = cameraStream.getVideoTracks()[0];
+    const settings = videoTrack && typeof videoTrack.getSettings === "function"
+      ? videoTrack.getSettings()
+      : {};
+    const resolution = settings.width && settings.height
+      ? `Camera ready at ${settings.width} x ${settings.height}. `
+      : "";
+    cameraStatus.textContent =
+      `${resolution}Keep the entire output in view, hold steady, and use good light.`;
     captureButton.disabled = false;
   } catch (error) {
+    stopCamera();
     const denied = error.name === "NotAllowedError" || error.name === "SecurityError";
     cameraStatus.textContent = denied
       ? "Camera permission was denied. Allow camera access in browser settings."
@@ -228,7 +237,7 @@ captureButton.addEventListener("click", () => {
     }
     handleFile(new File([blob], `camera-capture-${Date.now()}.jpg`, { type: "image/jpeg" }));
     closeCamera();
-  }, "image/jpeg", 0.92);
+  }, "image/jpeg", 0.95);
 });
 document.getElementById("cameraDialogClose").addEventListener("click", closeCamera);
 document.getElementById("cameraCancelButton").addEventListener("click", closeCamera);
