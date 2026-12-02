@@ -136,6 +136,87 @@ test("sends image-aware Gemini requests and returns validated model scores", asy
   assert.match(prompt, /Reserve scores below 60 for substantial, evidence-based shortcomings/i);
 });
 
+test("checks essay grammar, organization, and theme with specific corrections", async t => {
+  const previousKey = process.env.GEMINI_API_KEY;
+  const previousFetch = global.fetch;
+  process.env.GEMINI_API_KEY = "test-only";
+  t.after(() => {
+    if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previousKey;
+    global.fetch = previousFetch;
+  });
+
+  const review = {
+    overallFeedback: "The essay addresses renewable energy and has a clear central idea.",
+    scores: [
+      { criterion: "Grammar & mechanics", score: 84, feedback: "Most sentences are grammatically complete." },
+      { criterion: "Sentence organization", score: 78, feedback: "The second paragraph changes topics abruptly." },
+      { criterion: "Theme relevance", score: 88, feedback: "The examples connect to renewable energy." },
+      { criterion: "Clarity & coherence", score: 82, feedback: "The main argument is understandable." }
+    ],
+    colorAssessment: "Not applicable to essay text.",
+    writingFeedback: "The essay is relevant and understandable, with a few sentence-level edits to improve flow.",
+    writingCorrections: [{
+      original: "Solar panels is useful.",
+      suggestion: "Solar panels are useful.",
+      explanation: "The plural subject 'panels' takes the plural verb 'are'."
+    }],
+    palette: [],
+    improvements: ["Add a transition before the second paragraph."]
+  };
+  let upstreamBody;
+  global.fetch = async (url, options) => {
+    upstreamBody = JSON.parse(options.body);
+    return {
+      ok: true,
+      json: async () => ({
+        candidates: [{ content: { parts: [{ text: JSON.stringify(review) }] } }]
+      })
+    };
+  };
+
+  const body = validBody();
+  body.category = "Essay";
+  body.image = "data:image/jpeg;base64,ZmFrZQ==";
+  body.description = ("Solar energy helps communities. Solar panels is useful. ").repeat(12);
+  body.theme = "Renewable energy";
+  body.rubric = [
+    { name: "Grammar & mechanics", points: 30 },
+    { name: "Sentence organization", points: 25 },
+    { name: "Theme relevance", points: 25 },
+    { name: "Clarity & coherence", points: 20 }
+  ];
+  const response = await request({ body });
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.body.writingCorrections[0].suggestion, "Solar panels are useful.");
+  assert.equal(upstreamBody.contents[0].parts.length, 1);
+  assert.equal(upstreamBody.contents[0].parts[0].text.includes("Student essay text"), true);
+  assert.ok(upstreamBody.generationConfig.responseJsonSchema.required.includes("writingCorrections"));
+  const prompt = upstreamBody.contents[0].parts[0].text;
+  assert.match(prompt, /grammar, spelling, punctuation, sentence structure/i);
+  assert.match(prompt, /teacher's class theme/i);
+  assert.match(prompt, /writingCorrections/i);
+});
+
+test("requires essay text and a class theme for essay reviews", async () => {
+  const body = validBody();
+  body.category = "Essay";
+  body.theme = "";
+  const missingTheme = await request({ body });
+  assert.equal(missingTheme.statusCode, 400);
+  assert.match(missingTheme.body.error, /essay reviews require.*class theme/i);
+
+  body.theme = "Renewable energy";
+  body.description = "";
+  const missingText = await request({ body });
+  assert.equal(missingText.statusCode, 400);
+  assert.match(missingText.body.error, /essay reviews require.*writing/i);
+
+  body.description = "x".repeat(10001);
+  const tooLong = await request({ body });
+  assert.equal(tooLong.statusCode, 400);
+});
+
 test("reports provider quota errors as actionable rate limits", async t => {
   const previousKey = process.env.GEMINI_API_KEY;
   const previousFetch = global.fetch;

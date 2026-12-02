@@ -6,7 +6,13 @@ const uploadEmpty = document.getElementById("uploadEmpty");
 const previewWrap = document.getElementById("previewWrap");
 const previewImage = document.getElementById("previewImage");
 const textInput = document.getElementById("textInput");
+const textLabel = document.getElementById("textLabel");
+const charLimit = document.getElementById("charLimit");
+const aiDisclosure = document.getElementById("aiDisclosure");
+const defaultAiDisclosure = aiDisclosure.textContent;
 const themeInput = document.getElementById("themeInput");
+const themeHelp = document.getElementById("themeHelp");
+const uploadCard = document.querySelector(".upload-card");
 const saveThemeButton = document.getElementById("saveThemeButton");
 const charCount = document.getElementById("charCount");
 const clearButton = document.getElementById("clearButton");
@@ -35,10 +41,18 @@ const defaultRubric = [
   { name: "Readability", points: 25 },
   { name: "Visual impact", points: 25 }
 ];
+const essayDefaultRubric = [
+  { name: "Grammar & mechanics", points: 30 },
+  { name: "Sentence organization", points: 25 },
+  { name: "Theme relevance", points: 25 },
+  { name: "Clarity & coherence", points: 20 }
+];
+const MAX_DESCRIPTION_LENGTH = 500;
+const MAX_ESSAY_LENGTH = 10000;
 
 let selectedCategory = "Infographic";
 let hasImage = false;
-let rubric = loadRubric();
+let rubric = loadRubric(selectedCategory);
 themeInput.value = loadTheme();
 
 function showToast(message) {
@@ -49,7 +63,32 @@ function showToast(message) {
 }
 
 function updateCheckState() {
-  checkButton.disabled = !(hasImage || textInput.value.trim());
+  const isEssay = selectedCategory === "Essay";
+  const descriptionLimit = isEssay ? MAX_ESSAY_LENGTH : MAX_DESCRIPTION_LENGTH;
+  const hasValidInput = isEssay
+    ? Boolean(textInput.value.trim())
+    : hasImage || Boolean(textInput.value.trim());
+  checkButton.disabled = !hasValidInput || textInput.value.length > descriptionLimit ||
+    (isEssay && !themeInput.value.trim());
+}
+
+function updateCategoryControls() {
+  const isEssay = selectedCategory === "Essay";
+  const descriptionLimit = isEssay ? MAX_ESSAY_LENGTH : MAX_DESCRIPTION_LENGTH;
+  textInput.maxLength = descriptionLimit;
+  charLimit.textContent = descriptionLimit;
+  textLabel.textContent = isEssay ? "Paste the student's essay" : "Paste slogan or description";
+  textInput.placeholder = isEssay
+    ? "Paste the full essay here (up to 10,000 characters)..."
+    : "Type or paste the text you want to check...";
+  uploadCard.classList.toggle("essay-mode", isEssay);
+  themeHelp.textContent = isEssay
+    ? "A class theme is required to assess essay relevance."
+    : "Saved in this browser and included in the AI review when set.";
+  aiDisclosure.textContent = isEssay
+    ? "Your essay text, class theme, and rubric are sent to Google's Gemini API for analysis. On Google's free tier, submitted content may be used to improve Google's products. Avoid sensitive or confidential work."
+    : defaultAiDisclosure;
+  updateCheckState();
 }
 
 function validRubric(value) {
@@ -61,17 +100,19 @@ function validRubric(value) {
     );
 }
 
-function loadRubric() {
+function loadRubric(category) {
+  const fallbackRubric = category === "Essay" ? essayDefaultRubric : defaultRubric;
+  const storageKey = category === "Essay" ? "canvascheck-essay-rubric" : "canvascheck-rubric";
   try {
-    const saved = localStorage.getItem("canvascheck-rubric");
-    if (!saved) return defaultRubric.map(item => ({ ...item }));
+    const saved = localStorage.getItem(storageKey);
+    if (!saved) return fallbackRubric.map(item => ({ ...item }));
     const parsed = JSON.parse(saved);
     if (validRubric(parsed)) return parsed;
     showToast("Saved rubric was invalid. The default rubric is loaded.");
   } catch (error) {
     showToast("Could not load the saved rubric. The default rubric is loaded.");
   }
-  return defaultRubric.map(item => ({ ...item }));
+  return fallbackRubric.map(item => ({ ...item }));
 }
 
 function loadTheme() {
@@ -276,6 +317,7 @@ textInput.addEventListener("input", () => {
   updateCheckState();
 });
 
+themeInput.addEventListener("input", updateCheckState);
 saveThemeButton.addEventListener("click", () => saveTheme());
 
 clearButton.addEventListener("click", () => {
@@ -300,6 +342,13 @@ categoryGrid.addEventListener("click", event => {
   categoryGrid.querySelectorAll(".category").forEach(item => item.classList.remove("active"));
   button.classList.add("active");
   selectedCategory = button.dataset.category;
+  rubric = loadRubric(selectedCategory);
+  updateRubricSummary();
+  updateCategoryControls();
+  document.getElementById("emptyResult").hidden = false;
+  document.getElementById("scoreContent").hidden = true;
+  document.getElementById("statusBadge").textContent = "Waiting";
+  document.getElementById("statusBadge").classList.remove("complete");
 });
 
 function createAnalysisImage() {
@@ -349,11 +398,22 @@ function renderAnalysis(result) {
     }
     return item;
   });
+  const isEssay = selectedCategory === "Essay";
   if (typeof result.overallFeedback !== "string" ||
       typeof result.colorAssessment !== "string" ||
       !Array.isArray(result.palette) || !Array.isArray(result.improvements) ||
       result.improvements.some(item => typeof item !== "string")) {
     throw new Error("The AI returned an incomplete review. Please try again.");
+  }
+  if (isEssay &&
+      (typeof result.writingFeedback !== "string" || !result.writingFeedback.trim() ||
+       !Array.isArray(result.writingCorrections) || result.writingCorrections.length > 6 ||
+       result.writingCorrections.some(item =>
+         !item || typeof item.original !== "string" || !item.original.trim() ||
+         typeof item.suggestion !== "string" || !item.suggestion.trim() ||
+         typeof item.explanation !== "string" || !item.explanation.trim()
+       ))) {
+    throw new Error("The AI returned incomplete essay feedback. Please try again.");
   }
 
   const totalPoints = rubric.reduce((sum, item) => sum + item.points, 0);
@@ -371,6 +431,46 @@ function renderAnalysis(result) {
   document.getElementById("scoreTitle").textContent =
     overall >= 90 ? "Excellent work" : overall >= 80 ? "Strong output" : "Needs refinement";
   document.getElementById("scoreSummary").textContent = result.overallFeedback;
+
+  const writingReview = document.getElementById("writingReview");
+  writingReview.hidden = !isEssay;
+  if (isEssay) {
+    document.getElementById("writingFeedback").textContent = result.writingFeedback;
+    const correctionsList = document.getElementById("writingCorrections");
+    correctionsList.replaceChildren();
+    if (result.writingCorrections.length === 0) {
+      const noCorrections = document.createElement("p");
+      noCorrections.className = "no-corrections";
+      noCorrections.textContent = "No specific grammar or sentence-organization corrections were identified.";
+      correctionsList.append(noCorrections);
+    } else {
+      result.writingCorrections.forEach(correction => {
+        const card = document.createElement("article");
+        card.className = "writing-correction";
+        [
+          ["Original", correction.original],
+          ["Suggested revision", correction.suggestion],
+          ["Why", correction.explanation]
+        ].forEach(([labelText, value]) => {
+          const line = document.createElement("p");
+          const label = document.createElement("strong");
+          label.textContent = `${labelText}:`;
+          const text = document.createElement("span");
+          text.textContent = value;
+          line.append(label, text);
+          card.append(line);
+        });
+        correctionsList.append(card);
+      });
+    }
+    const writingImprovements = document.getElementById("writingImprovements");
+    writingImprovements.replaceChildren();
+    result.improvements.forEach(improvement => {
+      const item = document.createElement("li");
+      item.textContent = improvement;
+      writingImprovements.append(item);
+    });
+  }
 
   const criteriaList = document.getElementById("criteriaList");
   criteriaList.replaceChildren();
@@ -396,7 +496,7 @@ function renderAnalysis(result) {
   });
 
   const visualReview = document.getElementById("visualReview");
-  visualReview.hidden = !hasImage;
+  visualReview.hidden = !hasImage || isEssay;
   document.getElementById("colorAssessment").textContent = result.colorAssessment;
   const paletteList = document.getElementById("paletteList");
   paletteList.replaceChildren();
@@ -431,7 +531,7 @@ checkButton.addEventListener("click", async () => {
   document.getElementById("statusBadge").classList.remove("complete");
 
   try {
-    const image = await createAnalysisImage();
+    const image = selectedCategory === "Essay" ? null : await createAnalysisImage();
     const response = await fetch(analysisApiUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -503,7 +603,10 @@ rubricForm.addEventListener("submit", event => {
   }
 
   try {
-    localStorage.setItem("canvascheck-rubric", JSON.stringify(nextRubric));
+    const storageKey = selectedCategory === "Essay"
+      ? "canvascheck-essay-rubric"
+      : "canvascheck-rubric";
+    localStorage.setItem(storageKey, JSON.stringify(nextRubric));
   } catch (error) {
     rubricError.textContent = "Could not save this rubric in your browser. Check your storage settings and try again.";
     rubricError.hidden = false;
@@ -511,6 +614,7 @@ rubricForm.addEventListener("submit", event => {
   }
   rubric = nextRubric;
   updateRubricSummary();
+  updateCategoryControls();
   document.getElementById("copyrightYear").textContent = new Date().getFullYear();
   rubricDialog.close();
   document.getElementById("emptyResult").hidden = false;

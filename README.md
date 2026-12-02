@@ -23,3 +23,5 @@ On request, the browser resizes an uploaded image and sends it, the optional des
 The AI reviews composition, hierarchy, spacing, readability, theme fit, and visible colors. Its scores and suggestions are estimates and may be mistaken; they should support, not replace, a teacher's judgment.
 
 Scores use evidence-based achievement bands rather than treating 50 as a neutral default. Scores below 60 are reserved for substantial gaps against a criterion; there is no forced minimum when work genuinely misses the requirement.
+
+Essay mode accepts up to 10,000 characters and requires both the student's text and a teacher-entered class theme. It reviews grammar, sentence and paragraph organization, clarity, and theme relevance, then provides specific suggested revisions. Essay text is reviewed without sending an uploaded image.
