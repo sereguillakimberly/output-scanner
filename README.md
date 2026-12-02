@@ -16,6 +16,7 @@ GitHub Pages only serves static files and cannot run the protected APIs. Deploy 
    - `SUPABASE_ANON_KEY` with the Supabase publishable/anon key.
    - `SUPABASE_SERVICE_ROLE_KEY` with the service-role key. Keep this key server-side; never add it to HTML or JavaScript.
    - `OWNER_EMAIL` with the application owner's exact Supabase sign-in email.
+   The server also accepts the lowercase aliases `supabase_anon_key` and `supabase_service_role_key` for existing deployments; use the uppercase names for new deployments.
 6. Optionally set `GEMINI_MODEL` (defaults to `gemini-3.5-flash-lite`, which supports image input and has a free tier).
 7. Deploy or redeploy. Use the resulting Vercel URL so the page and all `/api/*` endpoints share the same origin.
 

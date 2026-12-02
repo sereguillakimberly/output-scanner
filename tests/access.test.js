@@ -37,12 +37,20 @@ function invoke(handler, options = {}) {
     SUPABASE_URL: process.env.SUPABASE_URL,
     SUPABASE_ANON_KEY: process.env.SUPABASE_ANON_KEY,
     SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
-    OWNER_EMAIL: process.env.OWNER_EMAIL
+    OWNER_EMAIL: process.env.OWNER_EMAIL,
+    supabase_anon_key: process.env.supabase_anon_key,
+    supabase_service_role_key: process.env.supabase_service_role_key
   };
   process.env.SUPABASE_URL = "https://project.supabase.co";
   process.env.SUPABASE_ANON_KEY = "test-anon";
   process.env.SUPABASE_SERVICE_ROLE_KEY = "test-service-role";
   process.env.OWNER_EMAIL = "owner@example.com";
+  if (options.lowercaseKeys) {
+    delete process.env.SUPABASE_ANON_KEY;
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    process.env.supabase_anon_key = "test-anon-lower";
+    process.env.supabase_service_role_key = "test-service-role-lower";
+  }
   const originalFetch = global.fetch;
   const state = options.state || { requests: [] };
   global.fetch = async (url, fetchOptions = {}) => {
@@ -58,6 +66,8 @@ function invoke(handler, options = {}) {
       };
     }
     if (requestUrl.pathname === "/rest/v1/teacher_access_requests") {
+      state.serviceRoleApiKeys = state.serviceRoleApiKeys || [];
+      state.serviceRoleApiKeys.push(fetchOptions.headers && fetchOptions.headers.apikey);
       const method = fetchOptions.method || "GET";
       if (method === "GET") {
         let rows = state.requests;
@@ -108,6 +118,24 @@ test("serves public Supabase configuration on a same-origin GET without exposing
     supabaseUrl: "https://project.supabase.co",
     anonKey: "test-anon"
   });
+});
+
+test("accepts lowercase Supabase key variables for existing deployments", async () => {
+  const config = await invoke(authConfigHandler, { origin: null, lowercaseKeys: true });
+  assert.equal(config.statusCode, 200);
+  assert.equal(config.body.anonKey, "test-anon-lower");
+
+  const state = {
+    requests: [{
+      id: "22222222-2222-4222-8222-222222222222",
+      user_id: teacher.id,
+      email: teacher.email,
+      status: "approved"
+    }]
+  };
+  const access = await invoke(accessHandler, { method: "GET", state, lowercaseKeys: true });
+  assert.equal(access.statusCode, 200);
+  assert.deepEqual(state.serviceRoleApiKeys, ["test-service-role-lower"]);
 });
 
 test("creates a pending teacher request and returns its current status", async () => {
