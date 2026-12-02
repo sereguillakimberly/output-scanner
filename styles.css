@@ -297,15 +297,46 @@ h1 { margin: 0; font-size: 28px; color: var(--navy); }
 }
 .camera-dialog h2 { margin-bottom: 8px; }
 .camera-status { margin: 0 0 12px; color: var(--muted); font-size: 12px; }
+.camera-orientation {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.camera-orientation span {
+  margin-right: auto;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.camera-orientation button {
+  min-height: 34px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0 12px;
+  background: var(--paper);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+.camera-orientation button[aria-pressed="true"] {
+  border-color: var(--teal);
+  background: var(--teal-pale);
+  color: var(--teal-dark);
+}
 .camera-preview {
-  width: 100%;
-  height: min(72vh, 720px);
-  min-height: 200px;
+  width: min(100%, 960px, 96vh);
+  aspect-ratio: 4 / 3;
+  margin: 0 auto;
   display: grid;
   place-items: center;
   overflow: hidden;
   border-radius: 8px;
   background: #101827;
+}
+.camera-preview[data-orientation="portrait"] {
+  width: min(100%, 540px, 45vh);
+  aspect-ratio: 3 / 4;
 }
 .camera-preview video {
   display: block;
@@ -723,5 +754,4 @@ body.dark .copyright-logo { border-color: #315b59; color: #79cfc7; }
   .workspace { grid-template-columns: minmax(0, 1fr); }
   .site-footer { padding: 14px 16px 20px; }
   .camera-dialog { width: calc(100% - 16px); padding: 22px 14px; }
-  .camera-preview { height: min(68vh, 560px); min-height: 180px; }
 }

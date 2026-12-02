@@ -19,6 +19,8 @@ const rubricRows = document.getElementById("rubricRows");
 const rubricForm = document.getElementById("rubricForm");
 const rubricError = document.getElementById("rubricError");
 const cameraDialog = document.getElementById("cameraDialog");
+const cameraPreview = document.getElementById("cameraPreview");
+const cameraOrientationButtons = [...document.querySelectorAll(".camera-orientation button")];
 const cameraVideo = document.getElementById("cameraVideo");
 const cameraCanvas = document.getElementById("cameraCanvas");
 const cameraStatus = document.getElementById("cameraStatus");
@@ -224,6 +226,14 @@ function closeCamera() {
 }
 
 cameraButton.addEventListener("click", openCamera);
+cameraOrientationButtons.forEach(button => {
+  button.addEventListener("click", () => {
+    cameraPreview.dataset.orientation = button.dataset.orientation;
+    cameraOrientationButtons.forEach(option => {
+      option.setAttribute("aria-pressed", String(option === button));
+    });
+  });
+});
 captureButton.addEventListener("click", () => {
   if (!cameraVideo.videoWidth || !cameraVideo.videoHeight) return;
   cameraCanvas.width = cameraVideo.videoWidth;
